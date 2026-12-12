@@ -1,6 +1,6 @@
 from math import isfinite
 
-from aniparse.core.constant import BASE_METADATA_LABELS, DASHES, DOT
+from aniparse.core.constant import BASE_METADATA_LABELS, DASHES, DOT, SPACE, UNDERSCORE
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 
@@ -71,6 +71,29 @@ def typed_episode_end(tokens: list[Token], marker: int, start: int) -> Token | N
         if version.index == following.index + 1 and Tag.RELEASE_VERSION in version.possibilities:
             return endpoint
     return None
+
+
+def is_numbered_bracket(inside: list[Token]) -> bool:
+    labels = {
+        Tag.SEQUENCE_NUMBER, Tag.SEQUENCE_PREFIX, Tag.SEQUENCE_RANGE, Tag.FILE_INDEX,
+        Tag.RELEASE_VERSION, Tag.SEQUENCE_PART, Tag.DELIMITER, Tag.CONTEXT_DELIMITER,
+        Tag.CONTEXT_DEPENDENT,
+    }
+    if not any(item.content.isdecimal() and Tag.SEQUENCE_NUMBER in item.possibilities for item in inside):
+        return False
+    return all(item.possibilities and item.possibilities.keys() <= labels for item in inside)
+
+
+def precedes_episode_title(tokens: list[Token], close: int) -> bool:
+    if close < 2 or close + 4 >= len(tokens):
+        return False
+    bracket = tokens[close - 1].bracket_group
+    if not bracket or bracket.starts_filename or bracket.close_pos != close:
+        return False
+    spacing = (SPACE, DOT, UNDERSCORE)
+    if tokens[close + 1].content not in spacing or tokens[close + 3].content not in spacing:
+        return False
+    return tokens[close + 2].content in DASHES and is_numbered_bracket(tokens[bracket.open_pos + 1:close])
 
 
 def matches_range_symbol(text: str, choices: set[str]) -> bool:

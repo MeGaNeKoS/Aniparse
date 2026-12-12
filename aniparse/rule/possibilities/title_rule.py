@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
-from aniparse.core.numbers import decimal_start, is_episode_anchor, typed_episode_end
+from aniparse.core.numbers import decimal_start, is_episode_anchor, precedes_episode_title, typed_episode_end
 from aniparse.core.constant import BASE_METADATA_LABELS
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
@@ -64,6 +64,8 @@ class TitlePossibilityRule(PossibilityRule):
                     bracket_depth += 1
                 elif token.content in constant.CLOSE_BRACKETS:
                     bracket_depth = max(0, bracket_depth - 1)
+                    if precedes_episode_title(token_list, idx):
+                        found_metadata = True
                 continue
 
             if bracket_depth > 0:
@@ -597,6 +599,8 @@ class TitlePossibilityRule(PossibilityRule):
                     in_bracket = True
                 elif token.content in constant.CLOSE_BRACKETS:
                     in_bracket = False
+                    if precedes_episode_title(token_list, i):
+                        last_seq_idx = i
                 continue
             if in_bracket:
                 continue

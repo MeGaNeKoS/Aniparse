@@ -14,18 +14,12 @@ from aniparse.core.numbers import (
     parse_integer,
 )
 from aniparse.core.rhythm import DelimiterProfile
+from aniparse.core.sequences import SequenceGroups
 from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
-from aniparse.core.versions import ReleaseVersions, append_version
+from aniparse.core.versions import ReleaseVersions
 from aniparse.keyword.LANG import has_equivalent_language
-from aniparse.output_schemas import (
-    Metadata,
-    SequenceIdentifierNumber,
-    SequenceNumber,
-    SequenceRange,
-    SeriesInfo,
-    VideoResolution,
-)
+from aniparse.output_schemas import Metadata, SeriesInfo, VideoResolution
 from aniparse.rule.possibilities.known_title import known_title_text
 from aniparse.rule.possibilities.number_rule import get_number_from_ordinal
 
@@ -58,6 +52,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     alt_series_list: list[dict] = []
 
     token_list = list(tokens)
+    sequences = SequenceGroups(token_list, config)
     in_bracket = False
     skip_next_prefix = False
     consumed_tokens: set[int] = set()
@@ -181,9 +176,8 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                         last_number_target = Tag.EPISODE
                         sequence_prefix_context = None
                         continue
-                    if "alternative" not in episode_numbers[-1]:
-                        episode_numbers[-1]["alternative"] = []
-                    episode_numbers[-1]["alternative"].append(entry)
+                    alternative = sequences.add_alternative(episode_numbers[-1], entry, i)
+                    versions.select(alternative, token)
                     last_number_target = Tag.EPISODE
                     sequence_prefix_context = None
                     continue
@@ -274,14 +268,13 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
         content_type_entries.append({"identifier": last_content_type_identifier})
 
     versions.apply_prefix(episode_numbers)
-    episode_numbers = _detect_ranges(episode_numbers, token_list, episode_tokens, config)
-    episode_numbers = _lift_alternatives_to_range(episode_numbers, token_list)
+    sequences.group_alternatives(episode_numbers)
+    episode_numbers = sequences.group(episode_numbers, episode_tokens)
     episode_numbers = _dedup_episodes(episode_numbers)
 
-    season_numbers = _dedup_episodes(season_numbers)  # reuse for season dedup
-    season_numbers = _detect_ranges(season_numbers, token_list, season_tokens, config)
+    season_numbers = _dedup_episodes(sequences.group(season_numbers, season_tokens))
 
-    volume_numbers = _detect_ranges(volume_numbers, token_list, volume_tokens, config)
+    volume_numbers = sequences.group(volume_numbers, volume_tokens)
 
     # --- Grouped label merging ---
     audio_term: list[str] = []
@@ -377,7 +370,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
             if num is not None:
                 year_entries.append({"number": num})
                 year_tokens.append(token)
-    year_entries = _detect_ranges(year_entries, token_list, year_tokens, config)
+    year_entries = sequences.group(year_entries, year_tokens)
     if year_entries:
         series_info_dict["year"] = year_entries
 
@@ -447,11 +440,11 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     # --- Convert intermediate dicts to dataclass instances ---
     series_list: list[SeriesInfo] = []
     if series_info_dict:
-        series_list = [_dict_to_series_info(series_info_dict)]
+        series_list = [SeriesInfo.from_dict(series_info_dict)]
     for es in extra_series:
-        series_list.append(_dict_to_series_info(es))
+        series_list.append(SeriesInfo.from_dict(es))
     for alt in alt_series_list:
-        series_list.append(_dict_to_series_info(alt))
+        series_list.append(SeriesInfo.from_dict(alt))
 
     video_res_list: list[VideoResolution] = []
     if video_resolution_dicts:
@@ -600,60 +593,6 @@ def _classify_component(tokens):
     return None
 
 
-def _dict_to_series_info(d: dict) -> SeriesInfo:
-    """Convert an intermediate series info dict to a SeriesInfo dataclass."""
-    return SeriesInfo(
-        title=d.get("title"),
-        type=d.get("type"),
-        year=_convert_sequence_list(d.get("year")),
-        season=_convert_sequence_list(d.get("season")),
-        episode=_convert_sequence_list(d.get("episode")),
-        volume=_convert_sequence_list(d.get("volume")),
-        content_type=_convert_sequence_list(d.get("content_type"), identifier=True),
-    )
-
-
-def _convert_sequence_list(entries: list[dict] | None, identifier: bool = False):
-    """Convert a list of intermediate dicts to SequenceNumber/Range instances."""
-    if not entries:
-        return None
-    result = []
-    for entry in entries:
-        if "start" in entry and "end" in entry:
-            alt_dicts = entry.get("alternative", [])
-            alt_ranges = _convert_sequence_list(alt_dicts, identifier) if alt_dicts else []
-            result.append(SequenceRange(
-                start=_dict_to_sequence(entry["start"], identifier),
-                end=_dict_to_sequence(entry["end"], identifier),
-                alternative=alt_ranges,
-            ))
-        else:
-            result.append(_dict_to_sequence(entry, identifier))
-    return result
-
-
-def _dict_to_sequence(d: dict, identifier: bool = False):
-    """Convert a single intermediate dict to a SequenceNumber or SequenceIdentifierNumber."""
-    if identifier or "identifier" in d:
-        return SequenceIdentifierNumber(
-            number=d.get("number"),
-            identifier=d.get("identifier"),
-            total=d.get("total"),
-            release_version=d.get("release_version"),
-            title=d.get("title"),
-            part=d.get("part"),
-        )
-    alt = d.get("alternative")
-    alt_list = [_dict_to_sequence(a, identifier) for a in alt] if alt else []
-    return SequenceNumber(
-        number=d["number"],
-        total=d.get("total"),
-        release_version=d.get("release_version"),
-        title=d.get("title"),
-        part=d.get("part"),
-        alternative=alt_list,
-    )
-
 def _absorb_glued_episodes_into_title(title_tokens, episode_numbers, token_list, series_info,
                                       delimiter_profile=None):
     last_title = title_tokens[-1]
@@ -686,56 +625,6 @@ def _absorb_glued_episodes_into_title(title_tokens, episode_numbers, token_list,
     old_title = series_info.get("title", "")
     series_info["title"] = f"{old_title}{glue_token.content}{first_ep_token.content}"
     return episode_numbers[1:], 1
-
-
-def _detect_ranges(entries: list, token_list: list, entry_tokens: list[Token] | None = None, config: ParserConfig = None) -> list:
-    if len(entries) < 2:
-        return entries
-
-    if entry_tokens is None:
-        # Fallback: assume seq_tokens are 1:1 with entries (legacy behavior)
-        entry_tokens = [t for t in token_list if t.category == Tag.SEQUENCE_NUMBER]
-
-    result = []
-    skip_next = False
-    for idx, entry in enumerate(entries):
-        if skip_next:
-            skip_next = False
-            continue
-        if idx + 1 < len(entries):
-            if idx < len(entry_tokens) and idx + 1 < len(entry_tokens):
-                t1 = entry_tokens[idx]
-                t2 = entry_tokens[idx + 1]
-                range_token = None
-                t1_pos = token_list.index(t1)
-                t2_pos = token_list.index(t2)
-                for between_idx in range(t1_pos + 1, t2_pos):
-                    bt = token_list[between_idx]
-                    if bt.category == Tag.SEQUENCE_RANGE:
-                        range_token = bt
-                        break
-                if range_token is not None:
-                    start_num = entry.get("number")
-                    end_num = entries[idx + 1].get("number")
-                    if start_num is not None and end_num is not None and start_num <= end_num:
-                        if matches_range_symbol(range_token.content, config.range_total):
-                            entry["total"] = end_num
-                            if version := entries[idx + 1].get("release_version"):
-                                append_version(entry, version)
-                            result.append(entry)
-                        elif matches_range_symbol(range_token.content, config.range_connectors):
-                            # + means separate entries, not a range
-                            result.append(entry)
-                            result.append(entries[idx + 1])
-                        else:
-                            result.append({
-                                "start": entry,
-                                "end": entries[idx + 1],
-                            })
-                        skip_next = True
-                        continue
-        result.append(entry)
-    return result
 
 
 def _merge_title_tokens(title_tokens: list[Token], replace_dashes: bool = False,
@@ -925,35 +814,6 @@ def _merge_release_group_tokens(tokens: list[Token], keep_underscores: bool = Fa
         parts.append(content)
     result = constant.SPACE.join("".join(parts).split())
     return result
-
-
-def _lift_alternatives_to_range(entries: list[dict], token_list: list) -> list[dict]:
-    """Move alternatives from start/end sub-entries up to the range level,
-    and detect ranges within alternatives."""
-    for entry in entries:
-        if "start" not in entry:
-            continue
-        # Collect alternatives from start and end
-        alts = []
-        for sub_key in ("start", "end"):
-            sub = entry.get(sub_key)
-            if sub and "alternative" in sub:
-                alts.extend(sub.pop("alternative"))
-        if alts:
-            # Detect ranges within alternatives (pairs connected by range tokens)
-            if len(alts) == 2:
-                a, b = alts
-                a_num = a.get("number")
-                b_num = b.get("number")
-                if (isinstance(a_num, int) and isinstance(b_num, int)
-                        and a_num < b_num):
-                    # Check if there's a range token between them in the original tokens
-                    entry["alternative"] = [{"start": a, "end": b}]
-                else:
-                    entry["alternative"] = alts
-            else:
-                entry["alternative"] = alts
-    return entries
 
 
 def _dedup_episodes(entries: list[dict]) -> list[dict]:

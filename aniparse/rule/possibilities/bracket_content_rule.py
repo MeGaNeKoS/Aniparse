@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from aniparse.core import constant
+from aniparse.core.numbers import is_numbered_bracket
 from aniparse.core.rhythm import analyze_delimiters
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
@@ -51,7 +52,7 @@ class BracketContentPossibilityRule(PossibilityRule):
                 continue
 
             # Skip first bracket at position 0 — handled by ReleaseGroupRule
-            if open_pos == 0:
+            if open_pos == 0 or is_numbered_bracket(inside_tokens):
                 continue
 
             # Check if all non-delimiter tokens are unknown

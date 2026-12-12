@@ -3,6 +3,7 @@ from __future__ import annotations
 from aniparse.abstraction.parser_base import AbstractParser, PossibilityRule
 from aniparse.core import constant
 from aniparse.core.constant import BASE_METADATA_LABELS
+from aniparse.core.numbers import precedes_episode_title
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 
@@ -215,7 +216,7 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
                 found_close_bracket = True
             break
 
-        if not found_close_bracket:
+        if not found_close_bracket or precedes_episode_title(token_list, j):
             return
 
         first_word = next((k for k in range(i + 1, end + 1) if not token_list[k].possibilities), i + 1)

@@ -30,7 +30,7 @@ def _from_dict(cls, data: dict):
         if f.name not in data:
             continue
         deserializer = f.metadata.get("from_dict")
-        if deserializer:
+        if deserializer and data[f.name] is not None:
             kwargs[f.name] = deserializer(data[f.name])
         else:
             kwargs[f.name] = data[f.name]
@@ -58,9 +58,9 @@ class SequenceNumber:
     release_version: Optional[str] = None
     title: Optional[str] = None
     part: Optional[str] = None
-    alternative: Optional[List[SequenceNumber]] = field(
+    alternative: list[Sequence[SequenceNumber]] | None = field(
         default_factory=list,
-        metadata={"from_dict": lambda v: [SequenceNumber.from_dict(alt) for alt in v]}
+        metadata={"from_dict": lambda v: _deserialize_sequence_list(v)}
     )
 
     def to_dict(self) -> dict:
@@ -75,9 +75,9 @@ class SequenceNumber:
 class SequenceIdentifierNumber(SequenceNumber):
     identifier: Optional[str] = None
     number: Optional[int | float] = None
-    alternative: Optional[List[SequenceIdentifierNumber]] = field(
+    alternative: list[Sequence[SequenceIdentifierNumber]] | None = field(
         default_factory=list,
-        metadata={"from_dict": lambda v: [SequenceIdentifierNumber.from_dict(alt) for alt in v]}
+        metadata={"from_dict": lambda v: _deserialize_identifier_sequence_list(v)}
     )
 
     def to_dict(self) -> dict:
@@ -110,7 +110,7 @@ def _deserialize_identifier_sequence_list(v: list) -> list:
     result = []
     for seq in v:
         if "start" in seq and "end" in seq:
-            result.append(SequenceRange.from_dict(seq))
+            result.append(_deserialize_range(seq, SequenceIdentifierNumber))
         else:
             result.append(SequenceIdentifierNumber.from_dict(seq))
     return result
@@ -120,7 +120,8 @@ def _deserialize_identifier_sequence_list(v: list) -> list:
 class SequenceRange(Generic[T]):
     start: T
     end: T
-    alternative: Optional[List[SequenceRange[T]]] = field(default_factory=list)
+    alternative: list[Sequence[T]] | None = field(default_factory=list)
+    title: str | None = None
 
     def __post_init__(self):
         if type(self.start) is not type(self.end):
@@ -131,21 +132,22 @@ class SequenceRange(Generic[T]):
 
     @staticmethod
     def from_dict(data: dict) -> SequenceRange[T]:
-        start_data = data.get("start", {})
-        end_data = data.get("end", {})
+        start = data["start"]
+        end = data["end"]
+        if "identifier" in start or "identifier" in end:
+            return _deserialize_range(data, SequenceIdentifierNumber)
+        return _deserialize_range(data, SequenceNumber)
 
-        if "identifier" in start_data:
-            start = SequenceIdentifierNumber.from_dict(start_data)
-        else:
-            start = SequenceNumber.from_dict(start_data)
 
-        if "identifier" in end_data:
-            end = SequenceIdentifierNumber.from_dict(end_data)
-        else:
-            end = SequenceNumber.from_dict(end_data)
-
-        return SequenceRange(start=start, end=end)
-
+def _deserialize_range(data: dict, entry_type: type[T]) -> SequenceRange[T]:
+    alternatives = data.get("alternative") or []
+    decode = _deserialize_identifier_sequence_list if entry_type is SequenceIdentifierNumber else _deserialize_sequence_list
+    return SequenceRange(
+        start=entry_type.from_dict(data["start"]),
+        end=entry_type.from_dict(data["end"]),
+        alternative=decode(alternatives),
+        title=data.get("title"),
+    )
 
 Sequence = Union[T, SequenceRange[T]]
 
@@ -199,7 +201,7 @@ class Metadata:
     release_version: Optional[List[str]] = None
     release_group: Optional[List[str]] = None
     release_information: Optional[List[str]] = None
-    series: List[SeriesInfo] = field(
+    series: list[SeriesInfo] | None = field(
         default=None,
         metadata={"from_dict": lambda v: [SeriesInfo.from_dict(s) for s in v]}
     )

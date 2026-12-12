@@ -3,6 +3,7 @@ from aniparse.core.constant import (
     ZONE_TITLE, ZONE_TRANSITION, ZONE_METADATA, BASE_METADATA_LABELS,
 )
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
+from aniparse.core.numbers import precedes_episode_title
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 
@@ -188,14 +189,15 @@ class ZoneAssignmentPossibilityRule(PossibilityRule):
 
 def _preserve_episode_keywords(tokens: list[Token]) -> None:
     for index, token in enumerate(tokens):
-        if token.bracket_group or not token.possibilities.keys() & EPISODE_LABELS:
+        bracketed = token.content in constant.CLOSE_BRACKETS and precedes_episode_title(tokens, index)
+        if token.bracket_group or not (bracketed or token.possibilities.keys() & EPISODE_LABELS):
             continue
         start = _episode_title_start(tokens, index)
         if start is None:
             continue
         words = _episode_words(tokens, start)
         _interpret_title_words(words)
-        if any(not word.possibilities for word in words) and _has_episode_marker(tokens, index):
+        if any(not word.possibilities for word in words) and (bracketed or _has_episode_marker(tokens, index)):
             _preserve_numbered_phrase(tokens, tokens.index(words[-1], start) + 1)
 
 
