@@ -45,6 +45,9 @@ class Possibilities:
     def __init__(self):
         self._rules: list[Type[PossibilityRule]] = []
 
+    def __contains__(self, rule: type[PossibilityRule]) -> bool:
+        return rule in self._rules
+
     def add_rule(self, rule: Type[PossibilityRule]):
         self._rules.append(rule)
 

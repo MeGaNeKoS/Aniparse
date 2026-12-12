@@ -5,12 +5,10 @@ from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.episode_marker import EPISODE_PREFIX
 from aniparse.core.numbers import parse_integer
+from aniparse.core.rhythm import is_leading_file_index
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 from aniparse.rule.possibilities.known_title import is_title_decimal
-
-
-MAX_INDEX_DIGITS = 3
 
 
 def get_number_from_ordinal(content, config: ParserConfig) -> str:
@@ -32,6 +30,7 @@ class NumberPossibilityRule(PossibilityRule):
     @classmethod
     def apply(cls, parser: AbstractParser):
         config = parser.config
+        decimal_pairs = []
         for token in parser.tokens:
             if Tag.SEQUENCE_PREFIX in token.possibilities:
                 # Check for ordinal number like 2nd season
@@ -55,7 +54,7 @@ class NumberPossibilityRule(PossibilityRule):
             # Reduce checking for number that most likely a file checksum
             num_val = parse_integer(token.content)
             if num_val is not None and Tag.FILE_CHECKSUM not in token.possibilities:
-                if cls._is_leading_index(parser, token):
+                if not token.index and is_leading_file_index(parser.tokens, parser.delimiter_profile):
                     token.add_possibility(Tag.FILE_INDEX)
                     continue
                 if config.year_min <= num_val <= config.year_max:
@@ -85,6 +84,7 @@ class NumberPossibilityRule(PossibilityRule):
                 if not prev_token or (
                     not next_token
                     and parser.tokens.tokens[0].possibilities.keys() != {Tag.FILE_INDEX}
+                    and prev_token.content not in constant.DASHES
                     and not cls._separated_by_dot(parser, prev_token, token)
                 ):
                     token.add_possibility(Tag.FILE_INDEX)
@@ -103,8 +103,7 @@ class NumberPossibilityRule(PossibilityRule):
                         if (
                                 next_token.content.isdecimal() or
                                 Tag.SEQUENCE_NUMBER in next_token.possibilities or
-                                Tag.SEQUENCE_PREFIX in next_token.possibilities or
-                                Tag.SEQUENCE_NUMBER in next_token.possibilities
+                                Tag.SEQUENCE_PREFIX in next_token.possibilities
                         ):
                             if Tag.SEQUENCE_RANGE not in next_token.possibilities:
                                 episode_range.add_possibility(Tag.SEQUENCE_RANGE)
@@ -115,15 +114,17 @@ class NumberPossibilityRule(PossibilityRule):
                         token.remove_possibility(Tag.SEQUENCE_NUMBER)
                         next_token.add_possibility(Tag.SEQUENCE_NUMBER)
 
-                    cls._mark_audio_channels(parser, token, next_token)
+                    if cls._separated_by_dot(parser, token, next_token):
+                        decimal_pairs.append((token, next_token))
+
+        for left, right in decimal_pairs:
+            cls._mark_audio_channels(parser, left, right)
 
     @classmethod
     def _mark_audio_channels(cls, parser: AbstractParser, left: Token, right: Token) -> None:
         if not right.content.isdecimal() or len(right.content) > 2:
             return
         if Tag.VIDEO_TERM in left.possibilities or right.possibilities.keys() & {Tag.VIDEO_TERM, Tag.VIDEO_RESOLUTION}:
-            return
-        if not cls._separated_by_dot(parser, left, right):
             return
         if is_title_decimal(parser, left, right):
             return
@@ -160,36 +161,6 @@ class NumberPossibilityRule(PossibilityRule):
             if after_dash and after_dash.content.isdecimal():
                 return False
         return True
-
-    @staticmethod
-    def _is_leading_index(parser: AbstractParser, token: Token) -> bool:
-        tokens = parser.tokens.tokens
-        if token.index or token.possibilities.keys() - {Tag.FILE_INDEX} or len(tokens) < 4:
-            return False
-        if len(token.content) > MAX_INDEX_DIGITS or not token.content.isdecimal():
-            return False
-
-        spaces = (constant.SPACE, constant.UNDERSCORE)
-        if tokens[1].content == constant.DOT:
-            return tokens[2].content in spaces
-
-        if tokens[1].content not in spaces or tokens[2].content != "[":
-            return False
-        group = tokens[3].bracket_group
-        if not group or group.open_pos != 2:
-            return False
-        if any(item.possibilities.keys() & constant.BASE_METADATA_LABELS or item.content.isdecimal()
-               for item in tokens[3:group.close_pos]):
-            return False
-        first_word = next((item for item in tokens[group.close_pos + 1:] if item.content not in spaces), None)
-        if not first_word or first_word.content in constant.DASHES or first_word.content in constant.BRACKETS:
-            return False
-        if token.content.startswith("0") or parser.delimiter_profile.file_index_end is not None:
-            return True
-        if group.close_pos != group.open_pos + 2 or tokens[3].possibilities:
-            return False
-        return any(item.content.isdecimal() and not item.bracket_group
-                   for item in parser.tokens.loop_forward(first_word))
 
     @staticmethod
     def next_non_delimiter(parser: AbstractParser, current_token: Token) -> Union[Token, None]:

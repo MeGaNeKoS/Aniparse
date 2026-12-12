@@ -9,6 +9,8 @@ from aniparse.core.token_tags import Tag
 if TYPE_CHECKING:
     from aniparse.core.token import Token, Tokens
 
+MAX_INDEX_DIGITS = 3
+
 
 @dataclass
 class BracketGroup:
@@ -96,6 +98,38 @@ def _detect_file_index(tokens: Tokens, profile: DelimiterProfile):
         if sep != rest_primary:
             profile.file_index_end = 2
 
+
+def is_leading_file_index(sequence: Tokens, profile: DelimiterProfile) -> bool:
+    tokens = sequence.tokens
+    if not tokens:
+        return False
+    token = tokens[0]
+    if token.index or token.possibilities.keys() - {Tag.FILE_INDEX} or len(tokens) < 4:
+        return False
+    if len(token.content) > MAX_INDEX_DIGITS or not token.content.isdecimal():
+        return False
+
+    spaces = (constant.SPACE, constant.UNDERSCORE)
+    if tokens[1].content == constant.DOT:
+        return tokens[2].content in spaces
+
+    if tokens[1].content not in spaces or tokens[2].content != "[":
+        return False
+    group = tokens[3].bracket_group
+    if not group or group.open_pos != 2:
+        return False
+    if any(item.possibilities.keys() & constant.BASE_METADATA_LABELS or item.content.isdecimal()
+           for item in tokens[3:group.close_pos]):
+        return False
+    first_word = next((item for item in tokens[group.close_pos + 1:] if item.content not in spaces), None)
+    if not first_word or first_word.content in constant.DASHES or first_word.content in constant.BRACKETS:
+        return False
+    if token.content.startswith("0") or profile.file_index_end is not None:
+        return True
+    if group.close_pos != group.open_pos + 2 or tokens[3].possibilities:
+        return False
+    return any(item.content.isdecimal() and not item.bracket_group
+               for item in sequence.loop_forward(first_word))
 
 def _detect_bracket_groups(tokens: Tokens, profile: DelimiterProfile):
     """Detect bracket groups and annotate tokens with their bracket group info."""

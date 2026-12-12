@@ -72,6 +72,8 @@ class WordListProvider(ABC):
 
         This method should be implemented to match the normalization used for storing words.
         """
+        if string.isascii():
+            return string.upper()
         nfkd = unicodedata.normalize('NFKD', string)
         without_accents = ''.join([c for c in nfkd if not unicodedata.combining(c)])
         return without_accents.upper()

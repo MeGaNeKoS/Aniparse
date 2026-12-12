@@ -366,7 +366,7 @@ class TitlePossibilityRule(PossibilityRule):
                 # Bare number included in title — add TITLE as competing possibility
                 # Higher score (1.5) because heuristic determined it's likely title
                 token.add_possibility(Tag.SERIES_TITLE, base_score=1.5)
-            elif token.possibilities.keys() == {Tag.SEQUENCE_PART}:
+            elif token.possibilities.keys() - {Tag.TITLE} == {Tag.SEQUENCE_PART}:
                 # Ambiguous part suffix included in title (e.g. "d" in "3d")
                 token.add_possibility(Tag.SERIES_TITLE, base_score=2.0)
             elif Tag.TYPE in token.possibilities:

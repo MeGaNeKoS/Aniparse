@@ -12,6 +12,7 @@ from aniparse import parse
     ("24.Show - 05.mkv", {"title": "24.Show", "episode": [{"number": 5}]}),
     ("3-gatsu no Lion - 03.mkv", {"title": "3-gatsu no Lion", "episode": [{"number": 3}]}),
     ("01 - Title.mkv", {"episode": [{"number": 1, "title": "Title"}]}),
+    ("Show. - 03.mkv", {"title": "Show.", "episode": [{"number": 3}]}),
 ])
 def test_leading_number_belongs_to_series(name, series):
     metadata = parse(name)

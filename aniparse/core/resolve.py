@@ -12,6 +12,12 @@ def resolve(tokens: Tokens) -> None:
         if best is not None:
             label, possibility = best
 
+            if label == Tag.YEAR:
+                title = token.possibilities.get(Tag.TITLE)
+                if (title and title.element and Tag.SERIES_TITLE in title.element.categories
+                        and title.score == possibility.score):
+                    label, possibility = Tag.TITLE, title
+
             # Tiebreaker: regex-matched metadata beats SEQUENCE_NUMBER.
             if label == Tag.SEQUENCE_NUMBER:
                 for alt_label in (Tag.YEAR, Tag.VIDEO_TERM, Tag.AUDIO_TERM, Tag.VIDEO_RESOLUTION):

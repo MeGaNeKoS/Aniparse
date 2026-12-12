@@ -4,7 +4,32 @@ from typing import Optional, Dict, List, Iterator
 
 from aniparse.abstraction.keyword_base import WordListProvider
 from aniparse.core.constant import DEFAULT_PROVIDER_NAME
+from aniparse.core.token_tags import Tag
 from aniparse.keyword import DEFAULT_KEYWORD, ElementEntry
+
+
+def _is_catalog_entry(entry: ElementEntry) -> bool:
+    return Tag.SERIES_TITLE in entry.categories and len(entry.categories) == 1 and not entry.regex_dict
+
+
+def _matching_entries(index: dict[str, list[ElementEntry]], word: str, threshold: float | None) -> Iterator[ElementEntry]:
+    if word in index:
+        yield from index[word]
+        return
+    if threshold is None:
+        return
+    candidates = []
+    size = len(word)
+    for key, entries in index.items():
+        other = len(key)
+        if 2 * min(size, other) / (size + other) < threshold:
+            continue
+        ratio = SequenceMatcher(None, word, key).ratio()
+        if ratio >= threshold:
+            candidates.append((ratio, entries))
+    candidates.sort(key=lambda item: item[0], reverse=True)
+    for _, entries in candidates:
+        yield from entries
 
 
 class InMemoryWordListProvider(WordListProvider):
@@ -13,6 +38,7 @@ class InMemoryWordListProvider(WordListProvider):
     def __init__(self):
         """Initializes the provider with an empty dictionary."""
         self.entries: Dict[str, List[ElementEntry]] = defaultdict(list)
+        self._keywords: dict[str, list[ElementEntry]] = defaultdict(list)
 
     def find(self, normalized_word: str, fuzzy: bool = False, threshold: float = 0.8) -> Iterator[ElementEntry]:
         """Checks if a normalized word exists and return an iterator of it if it does.
@@ -25,23 +51,10 @@ class InMemoryWordListProvider(WordListProvider):
         Returns:
             An iterator of ElementEntry of the matching normalized word.
         """
-        normalized_word = self.normalize(normalized_word)
-        if normalized_word in self.entries:
-            return iter(self.entries[normalized_word])
-        if fuzzy:
-            return self._fuzzy_find(normalized_word, threshold)
-        return iter([])
+        return _matching_entries(self.entries, self.normalize(normalized_word), threshold if fuzzy else None)
 
-    def _fuzzy_find(self, normalized_word: str, threshold: float) -> Iterator[ElementEntry]:
-        """Finds entries with keys similar to the given word above the threshold."""
-        candidates = []
-        for key, entries in self.entries.items():
-            ratio = SequenceMatcher(None, normalized_word, key).ratio()
-            if ratio >= threshold:
-                candidates.append((ratio, entries))
-        candidates.sort(key=lambda x: x[0], reverse=True)
-        for _, entries in candidates:
-            yield from entries
+    def find_keywords(self, word: str, fuzzy: bool = False, threshold: float = 0.8) -> Iterator[ElementEntry]:
+        return _matching_entries(self._keywords, self.normalize(word), threshold if fuzzy else None)
 
     def add_word(self, entry: ElementEntry) -> None:
         """Adds a new word entry, handling continuations.
@@ -51,6 +64,8 @@ class InMemoryWordListProvider(WordListProvider):
         """
         normalized = self.normalize(entry.word)
         self.entries[normalized].append(entry)
+        if not _is_catalog_entry(entry):
+            self._keywords[normalized].append(entry)
 
 
 class WordListManager:
@@ -93,6 +108,16 @@ class WordListManager:
             self._providers[provider_name].add_word(entry)
         else:
             raise ValueError(f"Provider '{provider_name}' not found.")
+
+    def find_keywords(self, word: str, fuzzy: bool = False, threshold: float = 0.8) -> Iterator[ElementEntry]:
+        providers = self._providers.values() if type(self).find is WordListManager.find else (self,)
+        for provider in providers:
+            if isinstance(provider, InMemoryWordListProvider) and type(provider).find is InMemoryWordListProvider.find:
+                yield from provider.find_keywords(word, fuzzy=fuzzy, threshold=threshold)
+                continue
+            for entry in provider.find(word, fuzzy=fuzzy, threshold=threshold):
+                if not _is_catalog_entry(entry):
+                    yield entry
 
     def find(self, normalized_word: str, provider_name: Optional[str] = None, fuzzy: bool = False, threshold: float = 0.8) -> Iterator[ElementEntry]:
         """Checks if a word exists in the specified provider or in all providers.

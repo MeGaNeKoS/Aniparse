@@ -3,19 +3,23 @@ from __future__ import annotations
 import logging
 import re
 import warnings
+from collections.abc import Callable, Iterator
 from typing import List
 
-from aniparse.config import ParserConfig
-from aniparse.wordlist import WordListManager
 from aniparse.abstraction.keyword_base import ElementEntry, WordListProvider
 from aniparse.abstraction.parser_base import AbstractParser, Possibilities
 from aniparse.abstraction.score_base import Score
+from aniparse.config import ParserConfig
 from aniparse.core.compose import compose
 from aniparse.core.filename import split_media_extension
-from aniparse.core.resolve import resolve, calculate_confidence
+from aniparse.core.resolve import calculate_confidence, resolve
 from aniparse.core.rhythm import analyze_delimiters
-from aniparse.core.token import Tokens, Token
+from aniparse.core.token import Token, Tokens
+from aniparse.core.token_tags import Tag
 from aniparse.core.tokenizer import Tokenizer
+from aniparse.rule.possibilities.known_title import attached_sequence_prefix
+from aniparse.rule.possibilities.title_rule import TitlePossibilityRule
+from aniparse.wordlist import WordListManager
 
 logger = logging.getLogger(__name__)
 
@@ -97,18 +101,41 @@ class BaseParser(AbstractParser):
 
 
 class ParserProcessor(BaseParser):
+    def _keyword_lookup(self) -> Callable[..., Iterator[ElementEntry]]:
+        if TitlePossibilityRule in self.possibilities and isinstance(self.word_list_manager, WordListManager):
+            return self.word_list_manager.find_keywords
+        return self.word_list_manager.find
+
     def assign_possibilities(self):
         fuzzy = self.config.fuzzy
         threshold = self.config.fuzzy_threshold
-        for token in self.tokens:
-            for entry in self.word_list_manager.find(token.content, fuzzy=fuzzy, threshold=threshold):
+        lookup = self._keyword_lookup()
+        before_split = len(self.tokens.tokens)
+        use_titles = TitlePossibilityRule in self.possibilities
+        for index, token in enumerate(self.tokens):
+            if use_titles and not token.bracket_group and len(token.content) > 1:
+                token = self._split_title_marker(index, token)
+            for entry in lookup(token.content, fuzzy=fuzzy, threshold=threshold):
                 self.process_entry(token.content, [token], entry)
 
-        before_split = len(self.tokens.tokens)
         self._resplit_compound_tokens()
         if len(self.tokens.tokens) != before_split:
             self.delimiter_profile = analyze_delimiters(self.tokens)
         self.possibilities.apply_all(self)
+
+    def _split_title_marker(self, index: int, token: Token) -> Token:
+        marker = attached_sequence_prefix(self, index)
+        if marker is None:
+            return token
+        tag = Tag.SEASON if marker.upper() == "S" else Tag.EPISODE
+        lookup = self._keyword_lookup()
+        if not any(tag in entry.categories for entry in lookup(marker)):
+            return token
+        word = Token(token.content[:-len(marker)], token.index)
+        self.tokens.remove_token(token)
+        self.tokens.insert(index, word)
+        self.tokens.insert(index + 1, Token(marker, token.index + len(word.content)))
+        return word
 
     def _resplit_compound_tokens(self):
         """Split unmatched tokens into sub-tokens that match known keywords."""
@@ -152,19 +179,20 @@ class ParserProcessor(BaseParser):
 
         Requires both halves to be at least 2 chars, unless both match keywords.
         """
+        lookup = self._keyword_lookup()
         # First pass: both sides >= 2 chars
         for sp in range(2, len(content) - 1):
             prefix, suffix = content[:sp], content[sp:]
-            p_entries = list(self.word_list_manager.find(prefix))
-            s_entries = list(self.word_list_manager.find(suffix))
+            p_entries = list(lookup(prefix))
+            s_entries = list(lookup(suffix))
             if p_entries and s_entries and _both_have_regex(p_entries, s_entries):
                 return (sp, prefix, suffix, p_entries, s_entries)
         # Second pass: allow 1-char halves only when both match and content >= 4 chars
         if len(content) >= 4:
             for sp in (1, len(content) - 1):
                 prefix, suffix = content[:sp], content[sp:]
-                p_entries = list(self.word_list_manager.find(prefix))
-                s_entries = list(self.word_list_manager.find(suffix))
+                p_entries = list(lookup(prefix))
+                s_entries = list(lookup(suffix))
                 if p_entries and s_entries and _both_have_regex(p_entries, s_entries):
                     return (sp, prefix, suffix, p_entries, s_entries)
         return None

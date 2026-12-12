@@ -57,7 +57,8 @@ def build_default_score() -> Score:
 
 def build_default_possibilities() -> Possibilities:
     from aniparse.rule.possibilities.bracket_content_rule import (
-        BracketContentPossibilityRule, LeadingBracketPossibilityRule,
+        BracketContentPossibilityRule,
+        LeadingBracketPossibilityRule,
     )
     from aniparse.rule.possibilities.checksum_placeholder_rule import (
         ChecksumPlaceholderPossibilityRule,
@@ -66,7 +67,8 @@ def build_default_possibilities() -> Possibilities:
         ContextDelimiterPossibilityRule,
     )
     from aniparse.rule.possibilities.context_dependent_expansion_rule import (
-        ContextDependentExpansionPossibilityRule, LocalizedMetadataPossibilityRule,
+        ContextDependentExpansionPossibilityRule,
+        LocalizedMetadataPossibilityRule,
     )
     from aniparse.rule.possibilities.episode_marker_rule import EpisodeMarkerRule
     from aniparse.rule.possibilities.number_rule import NumberPossibilityRule
