@@ -1,5 +1,9 @@
 from math import isfinite
 
+from aniparse.core.constant import BASE_METADATA_LABELS, DOT
+from aniparse.core.token import Token
+from aniparse.core.token_tags import Tag
+
 
 def parse_integer(text: str) -> int | None:
     if not text.isdecimal():
@@ -16,3 +20,26 @@ def parse_decimal(text: str) -> float | None:
         return None
     value = float(text)
     return value if isfinite(value) else None
+
+
+def episode_fraction(previous: Token, tokens: list[Token], index: int) -> float | None:
+    if index < 2 or tokens[index - 2] is not previous:
+        return None
+    separator = tokens[index - 1]
+    if separator.category != Tag.DELIMITER or separator.content != DOT:
+        return None
+    return parse_decimal(previous.content + DOT + tokens[index].content)
+
+
+def decimal_start(tokens: list[Token], end: int) -> int:
+    if end < 2 or end >= len(tokens):
+        return end
+    whole, point, fraction = tokens[end - 2:end + 1]
+    if point.content != DOT or Tag.DELIMITER not in point.possibilities:
+        return end
+    for number in (whole, fraction):
+        if not number.content.isdecimal() or Tag.SEQUENCE_NUMBER not in number.possibilities:
+            return end
+        if number.possibilities.keys() & BASE_METADATA_LABELS:
+            return end
+    return end - 2

@@ -7,7 +7,7 @@ from typing import Optional
 from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
-from aniparse.core.numbers import parse_decimal, parse_integer
+from aniparse.core.numbers import episode_fraction, parse_decimal, parse_integer
 from aniparse.core.rhythm import DelimiterProfile
 from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
@@ -181,8 +181,12 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                     last_number_target = Tag.EPISODE
                     sequence_prefix_context = None
                     continue
-                episode_numbers.append(entry)
-                episode_tokens.append(token)
+                decimal = episode_fraction(episode_tokens[-1], token_list, i) if episode_tokens else None
+                if decimal is None:
+                    episode_numbers.append(entry)
+                    episode_tokens.append(token)
+                else:
+                    episode_numbers[-1]["number"] = decimal
                 last_number_target = Tag.EPISODE
             # Keep context if next token is a connector (&, +)
             next_meaningful = _next_non_delimiter(token_list, i)
@@ -267,7 +271,6 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     if last_content_type_identifier and sequence_prefix_context == Tag.CONTENT_TYPE:
         content_type_entries.append({"identifier": last_content_type_identifier})
 
-    episode_numbers = _merge_decimals(episode_numbers, token_list)
     episode_numbers = _detect_ranges(episode_numbers, token_list, episode_tokens, config)
     episode_numbers = _lift_alternatives_to_range(episode_numbers, token_list)
     episode_numbers = _dedup_episodes(episode_numbers)
@@ -923,34 +926,6 @@ def _merge_release_group_tokens(tokens: list[Token], keep_underscores: bool = Fa
             content = content.replace(constant.UNDERSCORE, constant.SPACE)
         parts.append(content)
     result = constant.SPACE.join("".join(parts).split())
-    return result
-
-
-def _merge_decimals(entries: list, token_list: list) -> list:
-    if len(entries) < 2:
-        return entries
-
-    seq_tokens = [t for t in token_list if t.category == Tag.SEQUENCE_NUMBER]
-    result = []
-    skip_next = False
-    for idx, entry in enumerate(entries):
-        if skip_next:
-            skip_next = False
-            continue
-        if idx + 1 < len(entries) and idx < len(seq_tokens) - 1:
-            t1 = seq_tokens[idx]
-            t2 = seq_tokens[idx + 1]
-            t1_pos = token_list.index(t1)
-            t2_pos = token_list.index(t2)
-            if t2_pos - t1_pos == 2:
-                between = token_list[t1_pos + 1]
-                if between.content == constant.DOT and between.category == Tag.DELIMITER:
-                    decimal_val = parse_decimal(f"{t1.content}.{t2.content}")
-                    if decimal_val is not None:
-                        result.append({"number": decimal_val})
-                        skip_next = True
-                        continue
-        result.append(entry)
     return result
 
 

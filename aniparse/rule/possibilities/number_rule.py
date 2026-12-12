@@ -82,7 +82,11 @@ class NumberPossibilityRule(PossibilityRule):
                 prev_token = cls.prev_non_delimiter(parser, token)
                 next_token = cls.next_non_delimiter(parser, token)
 
-                if not prev_token or (not next_token and parser.tokens.tokens[0].possibilities.keys() != {Tag.FILE_INDEX}):
+                if not prev_token or (
+                    not next_token
+                    and parser.tokens.tokens[0].possibilities.keys() != {Tag.FILE_INDEX}
+                    and not cls._separated_by_dot(parser, prev_token, token)
+                ):
                     token.add_possibility(Tag.FILE_INDEX)
 
                 if prev_token and prev_token.content not in constant.BRACKETS:
@@ -111,30 +115,51 @@ class NumberPossibilityRule(PossibilityRule):
                         token.remove_possibility(Tag.SEQUENCE_NUMBER)
                         next_token.add_possibility(Tag.SEQUENCE_NUMBER)
 
-                    if next_token.content.isdecimal():
-                        # check if there's a token in between
-                        if parser.tokens.get_index(next_token) - parser.tokens.get_index(token) > 1:
-                            skipped_word = parser.filename[token.index + len(token.content):next_token.index]
-                            if len(skipped_word) == 3 and skipped_word[0] == skipped_word[2]:
-                                skipped_word = skipped_word[1]
-                            if constant.DOT in skipped_word and not is_title_decimal(parser, token, next_token):
-                                if (token.content > next_token.content and num_val >= 2
-                                        and Tag.VIDEO_TERM not in token.possibilities):
-                                    token.add_possibility(Tag.AUDIO_TERM, base_score=1.5)
-                                    next_token.add_possibility(Tag.AUDIO_TERM, base_score=1.5)
-                                    # Tag the dot between them as AUDIO_TERM too
-                                    for mid in parser.tokens.loop_forward(token):
-                                        if mid is next_token:
-                                            break
-                                        if Tag.DELIMITER in mid.possibilities and mid.content == constant.DOT:
-                                            mid.add_possibility(Tag.AUDIO_TERM, base_score=0.5)
-                                elif Tag.AUDIO_TERM in token.possibilities:
-                                    next_token.add_possibility(Tag.AUDIO_TERM)
-                                    for mid in parser.tokens.loop_forward(token):
-                                        if mid is next_token:
-                                            break
-                                        if Tag.DELIMITER in mid.possibilities and mid.content == constant.DOT:
-                                            mid.add_possibility(Tag.AUDIO_TERM, base_score=0.5)
+                    cls._mark_audio_channels(parser, token, next_token)
+
+    @classmethod
+    def _mark_audio_channels(cls, parser: AbstractParser, left: Token, right: Token) -> None:
+        if not right.content.isdecimal() or len(right.content) > 2:
+            return
+        if Tag.VIDEO_TERM in left.possibilities or Tag.VIDEO_RESOLUTION in right.possibilities:
+            return
+        if not cls._separated_by_dot(parser, left, right):
+            return
+        if is_title_decimal(parser, left, right):
+            return
+        if Tag.AUDIO_TERM in left.possibilities:
+            right.add_possibility(Tag.AUDIO_TERM, base_score=1.5)
+        elif cls._is_channel_layout(parser, left, right):
+            left.add_possibility(Tag.AUDIO_TERM, base_score=1.5)
+            right.add_possibility(Tag.AUDIO_TERM, base_score=1.5)
+        else:
+            return
+        separator = parser.tokens.find_next(left)
+        separator.add_possibility(Tag.AUDIO_TERM, base_score=0.5)
+
+    @staticmethod
+    def _separated_by_dot(parser: AbstractParser, left: Token, right: Token) -> bool:
+        return left.content.isdecimal() and parser.filename[left.index + len(left.content):right.index] == constant.DOT
+
+    @classmethod
+    def _is_channel_layout(cls, parser: AbstractParser, left: Token, right: Token) -> bool:
+        if len(left.content) != 1 or left.content not in "23456789":
+            return False
+        previous = cls.prev_non_delimiter(parser, left)
+        if previous and Tag.SEQUENCE_PREFIX in previous.possibilities:
+            return False
+        if previous and Tag.AUDIO_TERM in previous.possibilities:
+            return True
+        if right.content not in ("0", "1"):
+            return False
+        if left.bracket_group:
+            return True
+        following = cls.next_non_delimiter(parser, right)
+        if following and following.content in constant.DASHES:
+            after_dash = cls.next_non_delimiter(parser, following)
+            if after_dash and after_dash.content.isdecimal():
+                return False
+        return True
 
     @staticmethod
     def _is_leading_index(parser: AbstractParser, token: Token) -> bool:

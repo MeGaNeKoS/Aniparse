@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
+from aniparse.core.numbers import decimal_start
 from aniparse.core.constant import BASE_METADATA_LABELS
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
@@ -601,9 +602,10 @@ class TitlePossibilityRule(PossibilityRule):
         # If the last SEQUENCE_NUMBER is embedded in text (UNKNOWN on both sides),
         # step back to the previous SEQUENCE_NUMBER as anchor
         if anchor_idx >= 0:
+            number_start = decimal_start(token_list, anchor_idx)
             has_unknown_before = False
             has_unknown_after = False
-            for j in range(anchor_idx - 1, -1, -1):
+            for j in range(number_start - 1, -1, -1):
                 t = token_list[j]
                 if Tag.DELIMITER in t.possibilities or Tag.CONTEXT_DELIMITER in t.possibilities:
                     continue
@@ -625,7 +627,7 @@ class TitlePossibilityRule(PossibilityRule):
                 # Find previous SEQUENCE_NUMBER outside brackets
                 prev_seq_idx = -1
                 in_bracket2 = False
-                for j in range(anchor_idx - 1, -1, -1):
+                for j in range(number_start - 1, -1, -1):
                     t = token_list[j]
                     if Tag.BRACKET in t.possibilities:
                         if t.content in constant.CLOSE_BRACKETS:
@@ -645,7 +647,7 @@ class TitlePossibilityRule(PossibilityRule):
                         # Stop before the last seq number if preceded by a structural
                         # context delimiter (dash with spaces around it)
                         has_context_delim_before = False
-                        for j in range(anchor_idx - 1, -1, -1):
+                        for j in range(number_start - 1, -1, -1):
                             t = token_list[j]
                             if Tag.DELIMITER in t.possibilities and Tag.CONTEXT_DELIMITER not in t.possibilities:
                                 continue
@@ -653,7 +655,7 @@ class TitlePossibilityRule(PossibilityRule):
                                 has_context_delim_before = True
                             break
                         if has_context_delim_before:
-                            stop_before_idx = anchor_idx
+                            stop_before_idx = number_start
                     anchor_idx = prev_seq_idx
 
         if anchor_idx < 0:
@@ -683,7 +685,8 @@ class TitlePossibilityRule(PossibilityRule):
                 if stop_before_idx >= 0 and i >= stop_before_idx:
                     break
                 if ep_title_candidates:
-                    if cls._has_unknown_text_after_in_eptitle(token, token_list, i, extension_token):
+                    if decimal_start(token_list, i + 2) == i or cls._has_unknown_text_after_in_eptitle(
+                            token, token_list, i, extension_token):
                         ep_title_candidates.append(token)
                         continue
                     # Number at the end of episode title (only brackets/delimiters follow)

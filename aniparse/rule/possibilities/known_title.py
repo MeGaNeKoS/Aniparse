@@ -6,6 +6,7 @@ from typing import Iterator
 from aniparse.abstraction.keyword_base import ElementEntry, WordListProvider
 from aniparse.abstraction.parser_base import AbstractParser
 from aniparse.core import constant
+from aniparse.core.numbers import decimal_start
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 
@@ -29,16 +30,26 @@ def match_known_title(parser: AbstractParser, candidates: list[Token]) -> list[T
     if entry:
         return _mark_title(tokens[start:stop], entry)
 
-    boundary = _trim_separators(tokens, start, stop - 1)
-    if boundary == start or boundary == stop - 1:
-        return candidates
-    entry = _find_series(parser, parser.filename[tokens[start].index:tokens[boundary].index])
-    if entry is None:
-        return candidates
+    for episode_start in _episode_starts(tokens, start, stop):
+        boundary = _trim_separators(tokens, start, episode_start)
+        if boundary == start or boundary == episode_start:
+            continue
+        entry = _find_series(parser, parser.filename[tokens[start].index:tokens[boundary].index])
+        if entry is None:
+            continue
+        for number in tokens[episode_start:stop]:
+            if Tag.SEQUENCE_NUMBER in number.possibilities:
+                number.add_possibility(Tag.SERIES_TITLE, base_score=AMBIGUOUS_TITLE_WEIGHT)
+                number.add_possibility(Tag.SEQUENCE_NUMBER, base_score=ADJACENT_NUMBER_WEIGHT)
+        return _mark_title(tokens[start:boundary], entry)
+    return candidates
 
-    last.add_possibility(Tag.SERIES_TITLE, base_score=AMBIGUOUS_TITLE_WEIGHT)
-    last.add_possibility(Tag.SEQUENCE_NUMBER, base_score=ADJACENT_NUMBER_WEIGHT)
-    return _mark_title(tokens[start:boundary], entry)
+
+def _episode_starts(tokens: list[Token], start: int, stop: int) -> Iterator[int]:
+    yield stop - 1
+    whole = decimal_start(tokens, stop - 1)
+    if start < whole < stop - 1:
+        yield whole
 
 
 def _title_start(tokens: list[Token]) -> int:
