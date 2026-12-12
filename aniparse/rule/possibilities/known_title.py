@@ -43,6 +43,8 @@ def match_known_title(parser: AbstractParser, candidates: list[Token]) -> list[T
 
 def _title_start(tokens: list[Token]) -> int:
     for index, token in enumerate(tokens):
+        if index == 0 and token.possibilities.keys() == {Tag.FILE_INDEX}:
+            continue
         if not token.bracket_group and Tag.BRACKET not in token.possibilities and not _is_separator(token):
             return index
     return len(tokens)

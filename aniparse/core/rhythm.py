@@ -50,6 +50,7 @@ def analyze_delimiters(tokens: Tokens) -> DelimiterProfile:
             counts[c] = counts.get(c, 0) + 1
 
     profile.counts = counts
+    _detect_bracket_groups(tokens, profile)
     if not counts:
         return profile
 
@@ -58,8 +59,6 @@ def analyze_delimiters(tokens: Tokens) -> DelimiterProfile:
     profile.is_uniform = len(unique_types) == 1
 
     _detect_file_index(tokens, profile)
-    _detect_bracket_groups(tokens, profile)
-
     return profile
 
 

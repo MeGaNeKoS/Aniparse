@@ -91,9 +91,11 @@ class FileIndexRule(ScoreRule):
                         last_delimiter = prev_token.content
                         same_delimiter_in_a_row = False
                     continue
-                else:
-                    if same_delimiter_in_a_row:
-                        token.add_score(cls.categoryType, 0.25)
+                if Tag.TITLE in prev_token.possibilities:
+                    break
+
+                if same_delimiter_in_a_row:
+                    token.add_score(cls.categoryType, 0.25)
 
                 if not second_prev_token:
                     second_prev_token = prev_token

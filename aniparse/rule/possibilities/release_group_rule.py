@@ -89,6 +89,10 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
             # Found a metadata token
             if Tag.RELEASE_VERSION in pk and cls._episode_title_after_version(token_list, k):
                 return
+            if (pk == {Tag.SEQUENCE_PART} and k > 0
+                    and Tag.SEQUENCE_NUMBER in token_list[k - 1].possibilities
+                    and trailing[-1].content not in constant.DASHES):
+                return
             sequence_like = {Tag.SEQUENCE_NUMBER, Tag.FILE_INDEX, Tag.YEAR}
             if pk <= sequence_like:
                 last_meta_is_pure_sequence = True
@@ -150,7 +154,7 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
                 return  # only tag one bracket
 
     @classmethod
-    def _check_trailing_release_group_after_brackets(cls, token_list):
+    def _check_trailing_release_group_after_brackets(cls, token_list, leading_bracket_open):
         """Detect trailing release group after the last bracket: ']_-_thora'."""
         end = len(token_list) - 1
 
@@ -204,10 +208,25 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
                 found_close_bracket = True
             break
 
-        if found_close_bracket:
-            for t in trailing:
-                if not t.possibilities:
-                    t.add_possibility(Tag.RELEASE_GROUP, base_score=0.8)
+        if not found_close_bracket:
+            return
+
+        first_word = next((k for k in range(i + 1, end + 1) if not token_list[k].possibilities), i + 1)
+        first_token = token_list[0]
+        if Tag.BRACKET in first_token.possibilities and first_token.content in constant.OPEN_BRACKETS:
+            leading_bracket_open = 0
+        if (leading_bracket_open is not None
+                and not any(t.content in constant.DASHES for t in token_list[j + 1:first_word])):
+            structural_tags = {Tag.BRACKET, Tag.DELIMITER, Tag.CONTEXT_DELIMITER}
+            if not any(
+                t.bracket_group is None and not (t.possibilities.keys() & structural_tags)
+                for t in token_list[leading_bracket_open:j]
+            ):
+                return
+
+        for t in trailing:
+            if not t.possibilities:
+                t.add_possibility(Tag.RELEASE_GROUP, base_score=0.8)
 
     @classmethod
     def apply(cls, parser: AbstractParser):
@@ -266,9 +285,9 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
         }
         candidates = []
         first_open_pos, first_inside, _ = bracket_groups[0]
-        # Treat first bracket as release group if at position 0,
-        # or preceded by only a single word + dot (e.g., "evobot.[group]")
-        first_bracket_is_rg = first_open_pos == 0 and first_inside
+        leading_bracket_open = cls._leading_bracket_open(token_list, first_open_pos)
+        has_first_bracket_rg = leading_bracket_open is not None and bool(first_inside)
+        first_bracket_is_rg = has_first_bracket_rg
         if not first_bracket_is_rg and first_inside and first_open_pos > 0:
             pre_tokens = token_list[:first_open_pos]
             # Single word + dot before bracket (no spaces)
@@ -302,7 +321,6 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
                     break
 
         # Last bracket: only if no first-bracket release group candidate
-        has_first_bracket_rg = first_open_pos == 0 and first_inside
         if len(bracket_groups) > 1 and not has_first_bracket_rg:
             for idx in range(len(bracket_groups) - 1, 0, -1):
                 _, inside, _ = bracket_groups[idx]
@@ -336,4 +354,15 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
 
         # Trailing unbracketed release group after last bracket: "-GroupName" at end
         # Only if preceded by a closing bracket (with delimiters between)
-        cls._check_trailing_release_group_after_brackets(token_list)
+        cls._check_trailing_release_group_after_brackets(token_list, leading_bracket_open)
+
+    @staticmethod
+    def _leading_bracket_open(token_list, first_open_pos):
+        if first_open_pos == 0:
+            return first_open_pos
+        if token_list[0].possibilities.keys() != {Tag.FILE_INDEX}:
+            return None
+        separators = constant.SPACE + constant.UNDERSCORE + constant.DOT
+        if any(t.content.strip(separators) for t in token_list[1:first_open_pos]):
+            return None
+        return first_open_pos

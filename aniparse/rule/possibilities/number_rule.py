@@ -9,6 +9,9 @@ from aniparse.core.token_tags import Tag
 from aniparse.rule.possibilities.known_title import is_title_decimal
 
 
+MAX_INDEX_DIGITS = 3
+
+
 def get_number_from_ordinal(content, config: ParserConfig) -> str:
     lower = str(content).lower()
     # Word ordinals (first, second, ...)
@@ -50,6 +53,9 @@ class NumberPossibilityRule(PossibilityRule):
 
             # Reduce checking for number that most likely a file checksum
             if token.content.isdigit() and Tag.FILE_CHECKSUM not in token.possibilities:
+                if cls._is_leading_index(parser, token):
+                    token.add_possibility(Tag.FILE_INDEX)
+                    continue
                 num_val_year = int(token.content)
                 if config.year_min <= num_val_year <= config.year_max:
                     token.add_possibility(Tag.SERIES_YEAR)
@@ -76,8 +82,7 @@ class NumberPossibilityRule(PossibilityRule):
                 prev_token = cls.prev_non_delimiter(parser, token)
                 next_token = cls.next_non_delimiter(parser, token)
 
-                if not prev_token or not next_token:
-                    # File index only can be at the start or the end
+                if not prev_token or (not next_token and parser.tokens.tokens[0].possibilities.keys() != {Tag.FILE_INDEX}):
                     token.add_possibility(Tag.FILE_INDEX)
 
                 if prev_token and prev_token.content not in constant.BRACKETS:
@@ -130,6 +135,36 @@ class NumberPossibilityRule(PossibilityRule):
                                             break
                                         if Tag.DELIMITER in mid.possibilities and mid.content == constant.DOT:
                                             mid.add_possibility(Tag.AUDIO_TERM, base_score=0.5)
+
+    @staticmethod
+    def _is_leading_index(parser: AbstractParser, token: Token) -> bool:
+        tokens = parser.tokens.tokens
+        if token.index or token.possibilities.keys() - {Tag.FILE_INDEX} or len(tokens) < 4:
+            return False
+        if len(token.content) > MAX_INDEX_DIGITS or not token.content.isdecimal():
+            return False
+
+        spaces = (constant.SPACE, constant.UNDERSCORE)
+        if tokens[1].content == constant.DOT:
+            return tokens[2].content in spaces
+
+        if tokens[1].content not in spaces or tokens[2].content != "[":
+            return False
+        group = tokens[3].bracket_group
+        if not group or group.open_pos != 2:
+            return False
+        if any(item.possibilities.keys() & constant.BASE_METADATA_LABELS or item.content.isdecimal()
+               for item in tokens[3:group.close_pos]):
+            return False
+        first_word = next((item for item in tokens[group.close_pos + 1:] if item.content not in spaces), None)
+        if not first_word or first_word.content in constant.DASHES or first_word.content in constant.BRACKETS:
+            return False
+        if token.content.startswith("0") or parser.delimiter_profile.file_index_end is not None:
+            return True
+        if group.close_pos != group.open_pos + 2 or tokens[3].possibilities:
+            return False
+        return any(item.content.isdecimal() and not item.bracket_group
+                   for item in parser.tokens.loop_forward(first_word))
 
     @staticmethod
     def next_non_delimiter(parser: AbstractParser, current_token: Token) -> Union[Token, None]:
