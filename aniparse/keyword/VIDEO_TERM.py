@@ -9,7 +9,7 @@ video_term_prefix = [
         r'H[\W_]?26[45]': {0: {Tag.VIDEO_TERM}}
     }),
     ElementEntry(word='X', categories=set(), regex_dict={
-        r'X\.?26[45]': {0: {Tag.VIDEO_TERM}}
+        r'(?<!\d)X\.?26[45](?!\d)': {0: {Tag.VIDEO_TERM}}
     }),
     ElementEntry(word='HEVC', categories={Tag.VIDEO_TERM}, regex_dict={
         r'HEVC2?': {0: {Tag.VIDEO_TERM}}
