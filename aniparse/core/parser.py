@@ -217,7 +217,7 @@ class ParserProcessor(BaseParser):
 
 class Parser(ParserProcessor):
     def parse(self, debug: bool = False) -> dict | None:
-        if not self.tokens:
+        if not self.tokens.tokens:
             return None
 
         self.assign_possibilities()

@@ -23,7 +23,8 @@ def _is_metadata_group(text: str, words: WordListManager) -> bool:
 
 def _split_on_pipe(filename: str, words: WordListManager, use_default_rules: bool) -> list[str]:
     if constant.PIPE not in filename:
-        return [filename.strip()]
+        primary = filename.strip()
+        return [primary] if primary else []
 
     stem, extension = split_media_extension(filename)
     if use_default_rules and extension[1:].lower() in constant.SUBTITLE_EXTENSIONS:
@@ -66,8 +67,11 @@ def _split_on_pipe(filename: str, words: WordListManager, use_default_rules: boo
         index = end + 1
 
     segments.append("".join(primary).strip())
-    segments[0] += extension
-    return segments + alternatives
+    segments.extend(part.strip() for part in alternatives)
+    segments = [part for part in segments if part]
+    if segments:
+        segments[0] += extension
+    return segments
 
 
 _build_default_wordlist = WordListManager.with_defaults
@@ -185,7 +189,10 @@ class Aniparse:
         if not filename:
             return None
 
-        primary, *alternatives = _split_on_pipe(filename, self._wlm, self._use_default_rules)
+        segments = _split_on_pipe(filename, self._wlm, self._use_default_rules)
+        if not segments:
+            return None
+        primary, *alternatives = segments
         result = self._parse_segment(primary, debug=debug)
         if result is None:
             return None
@@ -194,9 +201,6 @@ class Aniparse:
 
         if alternatives:
             for alt in alternatives:
-                alt = alt.strip()
-                if not alt:
-                    continue
                 alt_result = self._parse_segment(alt)
                 if alt_result and alt_result.get("series"):
                     alt_series = alt_result["series"][0]

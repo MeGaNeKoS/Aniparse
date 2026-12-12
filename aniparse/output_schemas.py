@@ -210,6 +210,7 @@ class Metadata:
     video_term: Optional[List[str]] = None
     other: Optional[List[str]] = None
     unknown: Optional[List[str]] = None
+    folder_name: str | None = None
 
     def to_dict(self) -> dict:
         return _to_dict(self)
