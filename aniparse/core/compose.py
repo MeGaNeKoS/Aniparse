@@ -1096,7 +1096,7 @@ def _split_audio_term(term: str) -> list[str]:
     m = re.match(r'^([a-z][a-z\-]+?)x\d{1,2}$', term, re.IGNORECASE)
     if m:
         return [m.group(1)]
-    m = re.match(r'^(truehd|dd|flac|aac|dts)(\d{1,2}(?:\.\d{1,2}){0,2}(?:ch)?)$', term, re.IGNORECASE)
+    m = re.match(r'^(truehd|ddp?|flac|aac|dts)(\d{1,2}(?:\.\d{1,2}){0,2}(?:ch)?)$', term, re.IGNORECASE)
     if m:
         return [m.group(1), m.group(2)]
     return [term]

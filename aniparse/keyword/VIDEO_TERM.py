@@ -56,7 +56,7 @@ video_term_prefix = [
 
 video_term_suffix = [
     ElementEntry(word='FPS', categories=set(), regex_dict={  # Adjust max_length for possible decimals in FPS
-        r'\d{1,3}(\.\d{1,3})?FPS': {0: {Tag.VIDEO_TERM}}
+        r'(?<!\d)(?:(?<![a-z])(?:\d{2,3}|(?<!\d\.)\d)\.)?\d{1,3}FPS': {0: {Tag.VIDEO_TERM}}
     }),
     ElementEntry(word='BIT', categories=set(), regex_dict={
         r'\d{1,2}[\W_]?BITS?': {0: {Tag.VIDEO_TERM}}

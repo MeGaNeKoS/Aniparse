@@ -121,7 +121,7 @@ class NumberPossibilityRule(PossibilityRule):
     def _mark_audio_channels(cls, parser: AbstractParser, left: Token, right: Token) -> None:
         if not right.content.isdecimal() or len(right.content) > 2:
             return
-        if Tag.VIDEO_TERM in left.possibilities or Tag.VIDEO_RESOLUTION in right.possibilities:
+        if Tag.VIDEO_TERM in left.possibilities or right.possibilities.keys() & {Tag.VIDEO_TERM, Tag.VIDEO_RESOLUTION}:
             return
         if not cls._separated_by_dot(parser, left, right):
             return

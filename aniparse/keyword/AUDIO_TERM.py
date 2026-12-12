@@ -1,6 +1,8 @@
 from aniparse.core.token_tags import Tag
 from aniparse.abstraction.keyword_base import ElementEntry
 
+DDP_LAYOUT = r'[1-9]\.[01](?:\.[246])?(?:CH)?'
+
 audio_term = [
     # Audio channels
     ElementEntry(word='CH', categories={Tag.AUDIO_TERM}, regex_dict={
@@ -26,7 +28,17 @@ audio_term = [
     }),
     ElementEntry(word='AC3', categories={Tag.AUDIO_TERM}),
     ElementEntry(word='DD', categories=set(), regex_dict={
-        r'DD[\W_]?\d{1,2}(\.\d{1,2}){0,2}': {0: {Tag.AUDIO_TERM}}
+        r'DD[\W_]?\d{1,2}(?:\.\d{1,2}(?:\.\d(?!\d|bits?|fps))?)?': {0: {Tag.AUDIO_TERM}}
+    }),
+    ElementEntry(word='DDP', categories=set(), regex_dict={
+        rf'(?<![a-z\d])(DDP)[ ._-]?({DDP_LAYOUT})(?![a-z\d]|[ ._]+-[ ._]+)': {
+            1: {Tag.AUDIO_TERM},
+            2: {Tag.AUDIO_TERM},
+        },
+        rf'(?<![a-z\d])({DDP_LAYOUT})[ ._-](DDP)(?![a-z\d])': {
+            1: {Tag.AUDIO_TERM},
+            2: {Tag.AUDIO_TERM},
+        }
     }),
     ElementEntry(word='EAC3', categories={Tag.AUDIO_TERM}),
     ElementEntry(word='E', categories=set(), regex_dict={
