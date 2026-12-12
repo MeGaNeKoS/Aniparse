@@ -147,9 +147,10 @@ class TitlePossibilityRule(PossibilityRule):
             if has_seq_only and (token.content.isdigit() or cls._is_ordinal(token.content, parser.config)):
                 # Decimal continuation: if connected to previous title number via "."
                 # (e.g., "1.0", "3.33"), always include in title
-                if (title_candidates and len(title_candidates) >= 2
+                if (len(title_candidates) >= 2 and not found_metadata
                         and Tag.DELIMITER in title_candidates[-1].possibilities
-                        and title_candidates[-1].content == constant.DOT):
+                        and title_candidates[-1].content == constant.DOT
+                        and title_candidates[-1].index + 1 == token.index):
                     # Check if before the "." there was a SEQUENCE_NUMBER in title
                     prev_num = None
                     for tc in reversed(title_candidates[:-1]):
@@ -634,7 +635,8 @@ class TitlePossibilityRule(PossibilityRule):
                         continue
                     if in_bracket2:
                         continue
-                    if Tag.SEQUENCE_NUMBER in t.possibilities:
+                    if (Tag.SEQUENCE_NUMBER in t.possibilities
+                            and t.get_score(Tag.TITLE) <= t.get_score(Tag.SEQUENCE_NUMBER)):
                         prev_seq_idx = j
                         break
                 if prev_seq_idx >= 0:

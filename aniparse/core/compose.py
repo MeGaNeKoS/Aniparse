@@ -778,7 +778,8 @@ def _merge_title_tokens(title_tokens: list[Token], replace_dashes: bool = False,
                       and constant.BRACKET_PAIRS.get(_stripped_open_bracket) == content):
                     # Strip matching outer close bracket
                     content = ""
-        elif is_primary or content == constant.UNDERSCORE:
+        elif content == constant.UNDERSCORE or (is_primary and not (
+                resolved == Tag.TITLE and content in constant.DASHES and Tag.SEQUENCE_RANGE in token.possibilities)):
             content = constant.SPACE
         elif resolved == Tag.CONTEXT_DELIMITER and replace_dashes:
             content = constant.SPACE
