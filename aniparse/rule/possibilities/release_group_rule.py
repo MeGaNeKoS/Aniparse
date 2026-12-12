@@ -1,8 +1,8 @@
 from __future__ import annotations
 
+from aniparse.abstraction.parser_base import AbstractParser, PossibilityRule
 from aniparse.core import constant
 from aniparse.core.constant import BASE_METADATA_LABELS
-from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
 
 
@@ -34,7 +34,7 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
         if tokens[index - 1].content.lower() != "v":
             return False
         episode = index - 2
-        while episode >= 0 and tokens[episode].content in separators:
+        while episode >= 0 and Tag.DELIMITER in tokens[episode].possibilities:
             episode -= 1
         return (episode >= 0 and Tag.SEQUENCE_NUMBER in tokens[episode].possibilities
                 and tokens[index + 1].content in separators
@@ -277,7 +277,7 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
                     and Tag.DELIMITER in pre_tokens[1].possibilities
                     and pre_tokens[1].content.strip()):
                 first_bracket_is_rg = True
-        if first_bracket_is_rg:
+        if first_bracket_is_rg and not all(t.get_score(Tag.TITLE) > 0 for t in first_inside):
             candidates.append((first_inside, 1.5))
             # Check for consecutive brackets immediately after the first
             # (e.g., [group1][group2][group3]_title...)

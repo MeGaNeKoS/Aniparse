@@ -1,10 +1,11 @@
 from typing import Union
 
+from aniparse.abstraction.parser_base import AbstractParser, PossibilityRule
 from aniparse.config import ParserConfig
 from aniparse.core import constant
-from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
-from aniparse.core.token_tags import Tag
+from aniparse.core.episode_marker import EPISODE_PREFIX
 from aniparse.core.token import Token
+from aniparse.core.token_tags import Tag
 from aniparse.rule.possibilities.known_title import is_title_decimal
 
 
@@ -40,7 +41,7 @@ class NumberPossibilityRule(PossibilityRule):
                 # SEQUENCE_NUMBER + EPISODE_PREFIX + SEQUENCE_NUMBER →
                 # the preceding number is a season number
                 poss = token.possibilities[Tag.SEQUENCE_PREFIX]
-                if poss.descriptor == Tag.EPISODE:
+                if poss.descriptor == Tag.EPISODE and token.content != EPISODE_PREFIX:
                     prev = cls.prev_non_delimiter(parser, token)
                     nxt = cls.next_non_delimiter(parser, token)
                     if (prev and Tag.SEQUENCE_NUMBER in prev.possibilities

@@ -7,15 +7,19 @@ from typing import Optional
 from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
-from aniparse.rule.possibilities.number_rule import get_number_from_ordinal
-from aniparse.rule.possibilities.known_title import known_title_text
-from aniparse.core.token import Tokens, Token
-from aniparse.core.token_tags import Tag
 from aniparse.core.rhythm import DelimiterProfile
+from aniparse.core.token import Token, Tokens
+from aniparse.core.token_tags import Tag
 from aniparse.output_schemas import (
-    Metadata, SeriesInfo, VideoResolution, SequenceNumber,
-    SequenceIdentifierNumber, SequenceRange,
+    Metadata,
+    SequenceIdentifierNumber,
+    SequenceNumber,
+    SequenceRange,
+    SeriesInfo,
+    VideoResolution,
 )
+from aniparse.rule.possibilities.known_title import known_title_text
+from aniparse.rule.possibilities.number_rule import get_number_from_ordinal
 
 
 def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile = None, config: ParserConfig = None) -> Metadata:
@@ -105,7 +109,10 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                 sequence_prefix_context = Tag.EPISODE
 
         elif label == Tag.SEQUENCE_NUMBER:
-            num = _try_int(token.content)
+            canonical = poss.element.canonical if poss and poss.element else ""
+            num = _try_int(canonical if canonical.isdecimal() else token.content)
+            if num is None and re.fullmatch(r"\d+\.\d+", canonical):
+                num = float(canonical)
             # For ordinals (e.g. "2nd"), extract the number part via config
             if num is None and config:
                 ordinal_val = get_number_from_ordinal(token.content, config)
