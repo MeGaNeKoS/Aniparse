@@ -20,7 +20,7 @@ def resolve(tokens: Tokens) -> None:
 
             # Tiebreaker: regex-matched metadata beats SEQUENCE_NUMBER.
             if label == Tag.SEQUENCE_NUMBER:
-                for alt_label in (Tag.YEAR, Tag.VIDEO_TERM, Tag.AUDIO_TERM, Tag.VIDEO_RESOLUTION):
+                for alt_label in (Tag.YEAR, Tag.VIDEO_TERM, Tag.AUDIO_TERM, Tag.VIDEO_RESOLUTION, Tag.RELEASE_VERSION):
                     alt = token.possibilities.get(alt_label)
                     if alt and (alt.element is not None or alt_label == Tag.AUDIO_TERM) and alt.score >= 1.5:
                         label, possibility = alt_label, alt

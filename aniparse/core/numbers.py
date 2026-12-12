@@ -1,6 +1,6 @@
 from math import isfinite
 
-from aniparse.core.constant import BASE_METADATA_LABELS, DOT
+from aniparse.core.constant import BASE_METADATA_LABELS, DASHES, DOT
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 
@@ -29,6 +29,19 @@ def episode_fraction(previous: Token, tokens: list[Token], index: int) -> float 
     if separator.category != Tag.DELIMITER or separator.content != DOT:
         return None
     return parse_decimal(previous.content + DOT + tokens[index].content)
+
+
+def matches_range_symbol(text: str, choices: set[str]) -> bool:
+    if text in choices:
+        return True
+    if text in DASHES:
+        return "-" in choices
+    if text in ("～", "〜"):
+        return "~" in choices
+    if not text.isalpha():
+        return False
+    word = text.casefold()
+    return any(word == choice.casefold() for choice in choices)
 
 
 def decimal_start(tokens: list[Token], end: int) -> int:

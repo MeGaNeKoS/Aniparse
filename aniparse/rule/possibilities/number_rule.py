@@ -4,7 +4,7 @@ from aniparse.abstraction.parser_base import AbstractParser, PossibilityRule
 from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.episode_marker import EPISODE_PREFIX
-from aniparse.core.numbers import parse_integer
+from aniparse.core.numbers import matches_range_symbol, parse_integer
 from aniparse.core.rhythm import is_leading_file_index
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
@@ -32,6 +32,7 @@ class NumberPossibilityRule(PossibilityRule):
         config = parser.config
         decimal_pairs = []
         for token in parser.tokens:
+            cls._mark_range_operator(parser, token)
             if Tag.SEQUENCE_PREFIX in token.possibilities:
                 # Check for ordinal number like 2nd season
                 for prev_token in parser.tokens.loop_backward(token):
@@ -98,7 +99,7 @@ class NumberPossibilityRule(PossibilityRule):
                         if not episode_range:
                             break
 
-                        if episode_range.content not in config.range_separator:
+                        if not matches_range_symbol(episode_range.content, config.range_separator):
                             continue
                         if (
                                 next_token.content.isdecimal() or
@@ -119,6 +120,27 @@ class NumberPossibilityRule(PossibilityRule):
 
         for left, right in decimal_pairs:
             cls._mark_audio_channels(parser, left, right)
+
+    @classmethod
+    def _mark_range_operator(cls, parser: AbstractParser, token: Token) -> None:
+        if Tag.SEQUENCE_RANGE in token.possibilities or token.content in constant.DASHES:
+            return
+        config = parser.config
+        if not (matches_range_symbol(token.content, config.range_separator)
+                or matches_range_symbol(token.content, config.range_connectors)
+                or matches_range_symbol(token.content, config.range_total)):
+            return
+        left = cls.prev_non_delimiter(parser, token)
+        if not left or not left.content.isdecimal():
+            return
+        right = cls.next_non_delimiter(parser, token)
+        if right and Tag.SEQUENCE_PREFIX in right.possibilities:
+            right = cls.next_non_delimiter(parser, right)
+        if not right or not right.content.isdecimal():
+            return
+        if left.bracket_group is not token.bracket_group or right.bracket_group is not token.bracket_group:
+            return
+        token.add_possibility(Tag.SEQUENCE_RANGE)
 
     @classmethod
     def _mark_audio_channels(cls, parser: AbstractParser, left: Token, right: Token) -> None:

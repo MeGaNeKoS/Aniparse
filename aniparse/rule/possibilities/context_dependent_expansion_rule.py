@@ -2,6 +2,7 @@ from typing import Union
 
 from aniparse.core import constant
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
+from aniparse.core.numbers import matches_range_symbol
 from aniparse.core.token_tags import Tag
 from aniparse.core.token import Token
 from aniparse.keyword.CONTEXT_DEPENDENT import LOCALIZED_TERMS
@@ -71,8 +72,9 @@ class ContextDependentExpansionPossibilityRule(PossibilityRule):
             word = token.content.upper()
 
             # Range connectors (+ and &) — propagate prev possibilities to next token
-            if word in parser.config.range_connectors:
-                cls.handle_plus(parser, token)
+            if matches_range_symbol(word, parser.config.range_connectors):
+                if Tag.SEQUENCE_RANGE not in token.possibilities:
+                    cls.handle_plus(parser, token)
                 continue
 
             # If token is a delimiter char, convert to DELIMITER

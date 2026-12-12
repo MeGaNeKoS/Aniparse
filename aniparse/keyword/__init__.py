@@ -20,6 +20,16 @@ from aniparse.keyword.SUBS_TERM import subs_term_prefix
 from aniparse.keyword.VIDEO_RESOLUTION import video_resolution
 from aniparse.keyword.VIDEO_TERM import video_term_prefix, video_term_suffix
 
+EPISODE_TOTAL = ElementEntry('OF', set(), regex_dict={
+    r'(\d+)(?:[vV]\d{1,2})?([\W_])?(OF)([\W_])?(\d+)': {
+        1: {Tag.SEQUENCE_NUMBER},
+        2: {Tag.CONTEXT_DELIMITER},
+        3: {Tag.SEQUENCE_RANGE},
+        4: {Tag.CONTEXT_DELIMITER},
+        5: {Tag.SEQUENCE_NUMBER}
+    }
+})
+
 DEFAULT_KEYWORD = [
     *audio_term,
     *context_delimiters,
@@ -43,13 +53,5 @@ DEFAULT_KEYWORD = [
     ElementEntry(constant.CHECKSUM_PLACEHOLDER, set(), regex_dict={
         r"(?<![a-zA-Z0-9])[a-fA-F0-9]{8}(?![a-zA-Z0-9])": {0: {Tag.FILE_CHECKSUM}}
     }),
-    ElementEntry('OF', set(), regex_dict={
-        r'(\d+)([\W_])?(OF)([\W_])?(\d+)': {
-            1: {Tag.SEQUENCE_NUMBER},
-            2: {Tag.CONTEXT_DELIMITER},
-            3: {Tag.SEQUENCE_RANGE},
-            4: {Tag.CONTEXT_DELIMITER},
-            5: {Tag.SEQUENCE_NUMBER}
-        }
-    })
+    EPISODE_TOTAL,
 ]

@@ -7,10 +7,16 @@ from typing import Optional
 from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
-from aniparse.core.numbers import episode_fraction, parse_decimal, parse_integer
+from aniparse.core.numbers import (
+    episode_fraction,
+    matches_range_symbol,
+    parse_decimal,
+    parse_integer,
+)
 from aniparse.core.rhythm import DelimiterProfile
 from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
+from aniparse.core.versions import ReleaseVersions, append_version
 from aniparse.keyword.LANG import has_equivalent_language
 from aniparse.output_schemas import (
     Metadata,
@@ -40,7 +46,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     episode_title_tokens: list[Token] = []
     unknown_tokens: list[str] = []
     release_information: list[str] = []
-    release_version: list[str] = []
+    versions = ReleaseVersions()
     subs_term: list[str] = []
     language: list[str] = []
     device_compatibility: list[str] = []
@@ -144,6 +150,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                         skip_next_prefix = True
                     break
             entry: dict[str, object] = {"number": num if num is not None else token.content}
+            versions.select(entry, token)
 
             # Token's own descriptor overrides prefix context (e.g. SxEE marks first number as SEASON)
             num_poss = token.possibilities.get(Tag.SEQUENCE_NUMBER)
@@ -157,10 +164,9 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                 volume_tokens.append(token)
                 last_number_target = Tag.VOLUME
             elif sequence_prefix_context == Tag.CONTENT_TYPE:
-                ct_entry: dict[str, object] = {"number": num if num is not None else token.content}
                 if last_content_type_identifier:
-                    ct_entry["identifier"] = last_content_type_identifier
-                content_type_entries.append(ct_entry)
+                    entry["identifier"] = last_content_type_identifier
+                content_type_entries.append(entry)
                 last_content_type_identifier = None
                 last_number_target = Tag.CONTENT_TYPE
             else:
@@ -187,10 +193,11 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                     episode_tokens.append(token)
                 else:
                     episode_numbers[-1]["number"] = decimal
+                    versions.select(episode_numbers[-1], token)
                 last_number_target = Tag.EPISODE
             # Keep context if next token is a connector (&, +)
             next_meaningful = _next_non_delimiter(token_list, i)
-            if next_meaningful and (next_meaningful.content in config.range_connectors
+            if next_meaningful and (matches_range_symbol(next_meaningful.content, config.range_connectors)
                                     or next_meaningful.category == Tag.SEQUENCE_RANGE):
                 pass  # keep sequence_prefix_context for the next number
             else:
@@ -232,21 +239,16 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                     # Remove from unknown_tokens since it's now a version name
                     if prev_unknown.content in unknown_tokens:
                         unknown_tokens.remove(prev_unknown.content)
-            release_version.append(ver_value)
-            if last_number_target == Tag.CONTENT_TYPE and content_type_entries:
-                content_type_entries[-1]["release_version"] = ver_value
-            elif sequence_prefix_context == Tag.CONTENT_TYPE and last_content_type_identifier:
-                # Pending content_type without number (e.g., "EDv2")
-                content_type_entries.append({
-                    "identifier": last_content_type_identifier,
-                    "release_version": ver_value,
-                })
+            if sequence_prefix_context == Tag.CONTENT_TYPE and last_content_type_identifier:
+                content_type_entries.append({"identifier": last_content_type_identifier})
+                versions.select(content_type_entries[-1], token)
                 last_content_type_identifier = None
                 sequence_prefix_context = None
-            elif last_number_target == Tag.VOLUME and volume_numbers:
-                volume_numbers[-1]["release_version"] = ver_value
-            elif episode_numbers:
-                episode_numbers[-1]["release_version"] = ver_value
+            versions.record(ver_value, token)
+            if last_number_target in (Tag.SEASON, Tag.VOLUME):
+                following = _next_non_delimiter(token_list, i)
+                if following and following.category == Tag.SEQUENCE_RANGE:
+                    sequence_prefix_context = last_number_target
 
         elif label == Tag.FILE_CHECKSUM:
             checksum_tokens.append(token)
@@ -271,6 +273,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     if last_content_type_identifier and sequence_prefix_context == Tag.CONTENT_TYPE:
         content_type_entries.append({"identifier": last_content_type_identifier})
 
+    versions.apply_prefix(episode_numbers)
     episode_numbers = _detect_ranges(episode_numbers, token_list, episode_tokens, config)
     episode_numbers = _lift_alternatives_to_range(episode_numbers, token_list)
     episode_numbers = _dedup_episodes(episode_numbers)
@@ -279,13 +282,6 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     season_numbers = _detect_ranges(season_numbers, token_list, season_tokens, config)
 
     volume_numbers = _detect_ranges(volume_numbers, token_list, volume_tokens, config)
-
-    if release_version and episode_numbers:
-        last_ep = episode_numbers[-1]
-        if isinstance(last_ep, dict) and "start" not in last_ep:
-            last_ep["release_version"] = release_version[0] if len(release_version) == 1 else (constant.COMMA + constant.SPACE).join(release_version)
-        elif isinstance(last_ep, dict) and "end" in last_ep:
-            last_ep["end"]["release_version"] = release_version[0] if len(release_version) == 1 else (constant.COMMA + constant.SPACE).join(release_version)
 
     # --- Grouped label merging ---
     audio_term: list[str] = []
@@ -479,7 +475,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
         device_compatibility=device_compatibility or None,
         language=language or None,
         video_resolution=video_res_list or None,
-        release_version=release_version or None,
+        release_version=versions.values or None,
         release_group=release_group or None,
         release_information=release_information or None,
         series=series_list or None,
@@ -722,10 +718,12 @@ def _detect_ranges(entries: list, token_list: list, entry_tokens: list[Token] | 
                     start_num = entry.get("number")
                     end_num = entries[idx + 1].get("number")
                     if start_num is not None and end_num is not None and start_num <= end_num:
-                        if range_token.content.lower() in config.range_total:
+                        if matches_range_symbol(range_token.content, config.range_total):
                             entry["total"] = end_num
+                            if version := entries[idx + 1].get("release_version"):
+                                append_version(entry, version)
                             result.append(entry)
-                        elif range_token.content in config.range_connectors:
+                        elif matches_range_symbol(range_token.content, config.range_connectors):
                             # + means separate entries, not a range
                             result.append(entry)
                             result.append(entries[idx + 1])

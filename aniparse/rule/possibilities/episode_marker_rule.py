@@ -10,6 +10,7 @@ from aniparse.core.episode_marker import (
     MARKER_RANGE,
     decimal_episode_number,
 )
+from aniparse.core.numbers import matches_range_symbol
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 
@@ -54,8 +55,7 @@ def _mark_range(parser: AbstractParser, index: int) -> None:
     token = parser.tokens.get_token(index)
     if token is None:
         return
-    separator = "-" if token.content in constant.DASHES else "~"
-    if separator in parser.config.range_separator:
+    if matches_range_symbol(token.content, parser.config.range_separator):
         token.add_possibility(Tag.SEQUENCE_RANGE, base_score=MARKER_WEIGHT)
 
 

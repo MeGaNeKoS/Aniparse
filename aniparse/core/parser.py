@@ -12,11 +12,13 @@ from aniparse.abstraction.score_base import Score
 from aniparse.config import ParserConfig
 from aniparse.core.compose import compose
 from aniparse.core.filename import split_media_extension
+from aniparse.core.numbers import matches_range_symbol
 from aniparse.core.resolve import calculate_confidence, resolve
 from aniparse.core.rhythm import analyze_delimiters
 from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
 from aniparse.core.tokenizer import Tokenizer
+from aniparse.keyword import EPISODE_TOTAL
 from aniparse.rule.possibilities.known_title import attached_sequence_prefix
 from aniparse.rule.possibilities.subtitle_suffix_rule import SubtitleSuffixRule
 from aniparse.rule.possibilities.title_rule import TitlePossibilityRule
@@ -66,6 +68,8 @@ class BaseParser(AbstractParser):
 
     def process_entry(self, word: str, tokens: list[Token], entry: ElementEntry):
         """Process a single entry for a word."""
+        if entry is EPISODE_TOTAL and not matches_range_symbol(word, self.config.range_total):
+            return
         entry_id = self.get_entry_id(tokens[0], entry)
         self.add_possibility(tokens, entry)
         if entry_id in self.processed_entries:
