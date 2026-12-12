@@ -46,3 +46,24 @@ def test_episode_part_preserves_episode_title(name, season, part, title):
     assert metadata["series"] == [series]
     assert "release_group" not in metadata
     assert "unknown" not in metadata
+
+
+@pytest.mark.parametrize("name, group, season, episode, extra", [
+    ("Show.S02E03.1080p.WEB-DL.H.264-RipTeam.mkv", "RipTeam", 2, {"number": 3},
+     {"source": ["WEB-DL"], "video_term": ["H.264"]}),
+    ("Show S01E01a-RipTeam.en.forced.srt", "RipTeam", 1, {"number": 1, "part": "a"},
+     {"language": ["en"], "subs_term": ["forced"]}),
+    ("Show - 03 [1080p]-SubsPlease.mkv", "SubsPlease", None, {"number": 3}, {}),
+    ("Show S02E03 - The End -GROUP.mkv", "GROUP", 2, {"number": 3, "title": "The End"}, {}),
+    ("Show - 03 - A Beginning -GROUP.en.srt", "GROUP", None, {"number": 3, "title": "A Beginning"},
+     {"language": ["en"]}),
+])
+def test_trailing_group_stays_separate_from_metadata(name, group, season, episode, extra):
+    metadata = parse(name)
+    series = {"title": "Show", "episode": [episode]}
+    if season is not None:
+        series["season"] = [{"number": season}]
+    assert metadata["series"] == [series]
+    assert metadata["release_group"] == [group]
+    assert {key: metadata[key] for key in ("source", "video_term", "language", "subs_term") if key in metadata} == extra
+    assert "unknown" not in metadata

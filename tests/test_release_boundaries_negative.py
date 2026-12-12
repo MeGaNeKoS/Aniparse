@@ -47,3 +47,19 @@ def test_episode_part_preserves_trailing_release_group(name, episode):
     metadata = parse(name)
     assert metadata["release_group"] == ["GROUP"]
     assert metadata["series"] == [{"title": "Show", "season": [{"number": 1}], "episode": [episode]}]
+
+
+@pytest.mark.parametrize("title", ["Stay-Alive", "All-OUT", "Truth - Lies"])
+def test_release_group_detection_preserves_hyphenated_episode_title(title):
+    metadata = parse(f"Show - 03 - {title}.mkv")
+    assert metadata["series"] == [{"title": "Show", "episode": [{"number": 3, "title": title}]}]
+    assert "release_group" not in metadata
+
+
+def test_release_group_detection_preserves_trailing_audio_codec():
+    metadata = parse("Show.S01E02.1080p.WEB-DL.H264-FLAC.mkv")
+    assert metadata["audio_term"] == ["FLAC"]
+    assert metadata["source"] == ["WEB-DL"]
+    assert metadata["video_term"] == ["H264"]
+    assert metadata["series"] == [{"title": "Show", "season": [{"number": 1}], "episode": [{"number": 2}]}]
+    assert "release_group" not in metadata

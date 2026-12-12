@@ -4,6 +4,8 @@ from aniparse.core.constant import BASE_METADATA_LABELS, DASHES, DOT
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 
+NUMBERED_EPISODE_TYPES = frozenset({"OVA", "OAV", "OAD", "ONA", "SP"})
+
 
 def parse_integer(text: str) -> int | None:
     if not text.isdecimal():
@@ -29,6 +31,46 @@ def episode_fraction(previous: Token, tokens: list[Token], index: int) -> float 
     if separator.category != Tag.DELIMITER or separator.content != DOT:
         return None
     return parse_decimal(previous.content + DOT + tokens[index].content)
+
+
+def is_episode_anchor(token: Token) -> bool:
+    if Tag.SEQUENCE_NUMBER not in token.possibilities:
+        return False
+    media = (Tag.AUDIO_TERM, Tag.VIDEO_TERM, Tag.VIDEO_RESOLUTION)
+    return not any(token.get_score(label) > 0 for label in media)
+
+
+def typed_episode_end(tokens: list[Token], marker: int, start: int) -> Token | None:
+    series_type = tokens[marker]
+    if series_type.content.upper() not in NUMBERED_EPISODE_TYPES:
+        return None
+    if marker and tokens[marker - 1].content[-1:].isalnum():
+        return None
+    number = tokens[start]
+    if not number.content.isdecimal() or not is_episode_anchor(number):
+        return None
+    if number.possibilities.keys() & (BASE_METADATA_LABELS | {Tag.YEAR, Tag.SERIES_YEAR}):
+        return None
+    end = start
+    fraction = start + 2
+    if fraction < len(tokens) and tokens[start + 1].content == DOT and tokens[fraction].content.isdecimal():
+        if decimal_start(tokens, fraction) != start or decimal_start(tokens, fraction + 2) == fraction:
+            return None
+        end = fraction
+    elif series_type.index + len(series_type.content) != number.index or not parse_integer(number.content):
+        return None
+
+    endpoint = tokens[end]
+    if end + 1 == len(tokens):
+        return endpoint
+    following = tokens[end + 1]
+    if following.index != endpoint.index + len(endpoint.content) or not following.content.isalpha():
+        return endpoint
+    if following.content.casefold() == "v" and end + 2 < len(tokens):
+        version = tokens[end + 2]
+        if version.index == following.index + 1 and Tag.RELEASE_VERSION in version.possibilities:
+            return endpoint
+    return None
 
 
 def matches_range_symbol(text: str, choices: set[str]) -> bool:

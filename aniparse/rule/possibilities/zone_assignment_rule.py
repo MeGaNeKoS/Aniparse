@@ -3,7 +3,15 @@ from aniparse.core.constant import (
     ZONE_TITLE, ZONE_TRANSITION, ZONE_METADATA, BASE_METADATA_LABELS,
 )
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
+from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
+
+TITLE_SPACING = (constant.SPACE, constant.DOT, constant.UNDERSCORE)
+EPISODE_LABELS = {Tag.SEQUENCE_NUMBER, Tag.SEQUENCE_PART, Tag.RELEASE_VERSION}
+ORDINARY_WORD_LABELS = {Tag.CONTEXT_DEPENDENT}
+TITLE_WORD_LABELS = ORDINARY_WORD_LABELS | {Tag.LANGUAGE, Tag.RELEASE_INFORMATION}
+MIN_LANGUAGE_NAME_LENGTH = 4
+ENDING_WORDS = {"end", "final"}
 
 METADATA_LABELS = BASE_METADATA_LABELS | {
     Tag.RELEASE_INFORMATION, Tag.RELEASE_VERSION_PREFIX, Tag.EXTRA_INFO,
@@ -97,6 +105,8 @@ class ZoneAssignmentPossibilityRule(PossibilityRule):
                         and token.possibilities[Tag.RELEASE_INFORMATION].score < 1.5):
                     token.remove_possibility(Tag.RELEASE_INFORMATION)
 
+        _preserve_episode_keywords(tokens)
+
     @staticmethod
     def _followed_by_metadata(tokens, idx):
         """Check if tokens after idx (skipping delimiters) start with metadata."""
@@ -174,3 +184,90 @@ class ZoneAssignmentPossibilityRule(PossibilityRule):
                 continue
             return t.content.isdigit()
         return False
+
+
+def _preserve_episode_keywords(tokens: list[Token]) -> None:
+    for index, token in enumerate(tokens):
+        if token.bracket_group or not token.possibilities.keys() & EPISODE_LABELS:
+            continue
+        start = _episode_title_start(tokens, index)
+        if start is None:
+            continue
+        words = _episode_words(tokens, start)
+        _interpret_title_words(words)
+        if any(not word.possibilities for word in words) and _has_episode_marker(tokens, index):
+            _preserve_numbered_phrase(tokens, tokens.index(words[-1], start) + 1)
+
+
+def _has_episode_marker(tokens: list[Token], index: int) -> bool:
+    if Tag.RELEASE_VERSION in tokens[index].possibilities and index >= 2:
+        index -= 2
+    while index > 0 and tokens[index - 1].content in TITLE_SPACING:
+        index -= 1
+    if not index:
+        return False
+    previous = tokens[index - 1]
+    prefix = previous.possibilities.get(Tag.SEQUENCE_PREFIX)
+    return previous.content in constant.DASHES or bool(prefix and prefix.descriptor == Tag.EPISODE)
+
+
+def _preserve_numbered_phrase(tokens: list[Token], start: int) -> None:
+    following = (tokens[i] for i in range(start, len(tokens)) if tokens[i].content not in TITLE_SPACING)
+    left, connector, right = (next(following, None) for _ in range(3))
+    if not left or not connector or not right or Tag.SEQUENCE_RANGE not in connector.possibilities:
+        return
+    for number in (left, right):
+        if not number.content.isdecimal() or number.possibilities.keys() - {Tag.SEQUENCE_NUMBER, Tag.FILE_INDEX}:
+            return
+    after = next(following, None)
+    if after and after.content.casefold() == "v":
+        return
+    left.remove_possibility([Tag.SEQUENCE_NUMBER, Tag.FILE_INDEX])
+    right.remove_possibility([Tag.SEQUENCE_NUMBER, Tag.FILE_INDEX])
+    connector.remove_possibility(Tag.SEQUENCE_RANGE)
+
+
+def _episode_title_start(tokens: list[Token], index: int) -> int | None:
+    if tokens[index].possibilities.keys() & (BASE_METADATA_LABELS - {Tag.RELEASE_VERSION}):
+        return None
+    start = index + 1
+    while start < len(tokens) and tokens[start].content in TITLE_SPACING:
+        start += 1
+    if start == index + 1 or start == len(tokens):
+        return None
+    if tokens[start].content in constant.DASHES:
+        if start + 1 < len(tokens) and tokens[start + 1].content in TITLE_SPACING:
+            return start + 2
+        return None
+    prefix = tokens[index - 1].possibilities.get(Tag.SEQUENCE_PREFIX) if index else None
+    return start if prefix and prefix.descriptor == Tag.EPISODE else None
+
+
+def _episode_words(tokens: list[Token], start: int) -> list[Token]:
+    words = []
+    for index in range(start, len(tokens)):
+        token = tokens[index]
+        if token.content in TITLE_SPACING:
+            continue
+        if not token.content.isalpha() or not token.possibilities.keys() <= TITLE_WORD_LABELS:
+            break
+        words.append(token)
+    return words
+
+
+def _interpret_title_words(words: list[Token]) -> None:
+    for index, word in enumerate(words):
+        if not word.possibilities:
+            continue
+        next_text = index + 1 < len(words) and words[index + 1].possibilities.keys() <= ORDINARY_WORD_LABELS
+        previous_text = index > 0 and words[index - 1].possibilities.keys() <= ORDINARY_WORD_LABELS
+        release = word.possibilities.get(Tag.RELEASE_INFORMATION)
+        if (release and not release.score and word.content.casefold() in ENDING_WORDS
+                and (next_text or (previous_text and not word.content.isupper()))):
+            word.remove_possibility(Tag.RELEASE_INFORMATION)
+        language = word.possibilities.get(Tag.LANGUAGE)
+        if not language or language.score or not language.element:
+            continue
+        if (language.element.word.casefold() != word.content.casefold()
+                or (next_text and len(word.content) >= MIN_LANGUAGE_NAME_LENGTH)):
+            word.remove_possibility(Tag.LANGUAGE)

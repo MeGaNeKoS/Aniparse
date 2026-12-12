@@ -58,3 +58,35 @@ def test_fractional_episode_after_known_title(name, series):
     assert "file_index" not in metadata
     assert "audio_term" not in metadata
     assert "unknown" not in metadata
+
+
+@pytest.mark.parametrize("titles", [None, ["Fate Zero"]], ids=["without-hint", "with-hint"])
+def test_fate_zero_ova_preserves_release_metadata(titles):
+    name = "[Coalgirls]_Fate_Zero_OVA3.5_(1280x720_Blu-ray_FLAC)_[5F5AD026].mkv"
+    metadata = parse(name, titles=titles)
+    assert metadata["series"] == [{"title": "Fate Zero", "type": "ova", "episode": [{"number": 3.5}]}]
+    assert metadata["release_group"] == ["Coalgirls"]
+    assert metadata["audio_term"] == ["FLAC"]
+
+
+@pytest.mark.parametrize("name, episode_type, episode", [
+    ("Show SP 3.5.mkv", "sp", {"number": 3.5}),
+    ("Show OVA3v2 - Arrival.mkv", "ova", {"number": 3, "release_version": "2", "title": "Arrival"}),
+    ("Show OAD3.mkv", "oad", {"number": 3}),
+    ("Show OAV3.5.mkv", "oav", {"number": 3.5}),
+    ("Show ONA3.5-4.5.mkv", "ona", {"start": {"number": 3.5}, "end": {"number": 4.5}}),
+])
+def test_content_marker_with_episode_number(name, episode_type, episode):
+    assert parse(name)["series"] == [{"title": "Show", "type": episode_type, "episode": [episode]}]
+
+
+def test_fractional_ova_preserves_subtitle_suffix():
+    metadata = parse("Show OVA3.5v2 - Arrival.en.forced.srt")
+    assert metadata["series"] == [{
+        "title": "Show",
+        "type": "ova",
+        "episode": [{"number": 3.5, "release_version": "2", "title": "Arrival"}],
+    }]
+    assert metadata["file_extension"] == "srt"
+    assert metadata["language"] == ["en"]
+    assert metadata["subs_term"] == ["forced"]

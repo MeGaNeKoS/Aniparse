@@ -32,3 +32,29 @@ def test_decimal_audio_channels_stay_in_audio_metadata(audio_tag, audio_terms):
 ])
 def test_title_hint_does_not_force_fractional_episode(name):
     assert parse(name, titles=["Beyblade X"]) == parse(name)
+
+
+@pytest.mark.parametrize("name, series", [
+    ("Show Overture 3.5 - 04.mkv", {"title": "Show Overture 3.5", "episode": [{"number": 4}]}),
+    ("Show OVA3.5 - 04.mkv", {"title": "Show OVA3.5", "episode": [{"number": 4}]}),
+    ("Show OVA3D.mkv", {"title": "Show OVA3D"}),
+    ("Show OVA3.5D.mkv", {"title": "Show OVA3.5D"}),
+    ("Show OVA3v.mkv", {"title": "Show OVA3v"}),
+])
+def test_content_marker_like_text_stays_in_series_title(name, series):
+    assert parse(name)["series"] == [series]
+
+
+@pytest.mark.parametrize("name, series, field, terms", [
+    ("Show OVA 5.1.mkv", {"title": "Show OVA"}, "audio_term", ["5.1"]),
+    ("Show - 03 [SP].mkv", {"title": "Show", "episode": [{"number": 3}]}, "language", ["SP"]),
+])
+def test_audio_and_language_tags_stay_at_file_level(name, series, field, terms):
+    metadata = parse(name)
+    assert metadata["series"] == [series]
+    assert metadata[field] == terms
+
+
+def test_content_marker_like_text_in_explicit_catalog_title():
+    title = "Fate Zero OVA3.5"
+    assert parse(f"{title}.mkv", titles=[title])["series"] == [{"title": title}]

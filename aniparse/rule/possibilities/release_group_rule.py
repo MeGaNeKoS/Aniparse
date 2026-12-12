@@ -3,7 +3,14 @@ from __future__ import annotations
 from aniparse.abstraction.parser_base import AbstractParser, PossibilityRule
 from aniparse.core import constant
 from aniparse.core.constant import BASE_METADATA_LABELS
+from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
+
+COMPACT_GROUP_LABELS = {Tag.SOURCE, Tag.SUBS_TERM}
+GROUP_ANCHORS = {Tag.VIDEO_RESOLUTION, Tag.VIDEO_TERM, Tag.AUDIO_TERM, Tag.SOURCE, Tag.SEQUENCE_PART}
+MIN_GROUP_CAPITALS = 2
+MIN_GROUP_LENGTH = 3
+COMPACT_GROUP_WEIGHT = 0.8
 
 
 class ReleaseGroupPossibilityRule(PossibilityRule):
@@ -84,7 +91,7 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
             pk = token_list[k].possibilities.keys()
             if Tag.DELIMITER in pk or Tag.CONTEXT_DELIMITER in pk:
                 continue
-            if not pk or Tag.TITLE in pk:
+            if not pk or pk == {Tag.CONTEXT_DEPENDENT} or Tag.TITLE in pk:
                 continue
             # Found a metadata token
             if Tag.RELEASE_VERSION in pk and cls._episode_title_after_version(token_list, k):
@@ -233,6 +240,7 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
 
         tokens = parser.tokens
         token_list = list(tokens)
+        _mark_compact_release_group(token_list)
 
         # Handle broken bracket pattern: ]text] at start of filename
         # (missing opening [ — treat as release group)
@@ -346,3 +354,44 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
         if any(t.content.strip(separators) for t in token_list[1:first_open_pos]):
             return None
         return first_open_pos
+
+
+def _mark_compact_release_group(tokens: list[Token]) -> None:
+    dash = len(tokens) - 1
+    while dash > 0 and tokens[dash].content.isalpha():
+        dash -= 1
+    if dash <= 0 or dash == len(tokens) - 1 or tokens[dash].content not in constant.DASHES:
+        return
+    group = tokens[dash + 1:]
+    if not _is_group_name(group) or not _has_group_anchor(tokens, dash):
+        return
+    for token in group:
+        token.add_possibility(Tag.RELEASE_GROUP, base_score=COMPACT_GROUP_WEIGHT)
+
+
+def _is_group_name(group: list[Token]) -> bool:
+    if not any(not token.possibilities for token in group):
+        return False
+    if any(token.possibilities.keys() - COMPACT_GROUP_LABELS for token in group):
+        return False
+    name = "".join(token.content for token in group)
+    return len(name) >= MIN_GROUP_LENGTH and sum(char.isupper() for char in name) >= MIN_GROUP_CAPITALS
+
+
+def _has_group_anchor(tokens: list[Token], dash: int) -> bool:
+    previous = tokens[dash - 1]
+    if previous.possibilities.keys() & GROUP_ANCHORS:
+        return True
+    if previous.content in constant.CLOSE_BRACKETS and dash > 1:
+        bracket = tokens[dash - 2].bracket_group
+        return bool(bracket and any(
+            token.possibilities.keys() & BASE_METADATA_LABELS
+            for token in tokens[bracket.open_pos + 1:bracket.close_pos]
+        ))
+    if not previous.content.isspace() or dash < 3 or not tokens[dash - 2].content.isalnum():
+        return False
+    return any(
+        not token.bracket_group and Tag.SEQUENCE_NUMBER in token.possibilities
+        and not token.possibilities.keys() & BASE_METADATA_LABELS
+        for token in tokens[:dash - 2]
+    )

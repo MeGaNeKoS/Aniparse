@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
-from aniparse.core.numbers import decimal_start
+from aniparse.core.numbers import decimal_start, is_episode_anchor, typed_episode_end
 from aniparse.core.constant import BASE_METADATA_LABELS
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
@@ -113,6 +113,27 @@ class TitlePossibilityRule(PossibilityRule):
                             continue
                     title_candidates.append(token)
                 continue
+
+            if not found_metadata and Tag.TYPE in token.possibilities:
+                type_entry = token.possibilities[Tag.TYPE].element
+                if not type_entry or not type_entry.canonical:
+                    next_meaningful = cls._next_meaningful_token(token, tokens)
+                    if next_meaningful and Tag.SEQUENCE_NUMBER in next_meaningful.possibilities:
+                        is_zero_padded = (not has_metadata
+                                          and len(next_meaningful.content) == 2
+                                          and next_meaningful.content[0] == '0'
+                                          and next_meaningful.content[1].isdigit())
+                        episode_end = None
+                        if not is_zero_padded:
+                            episode_end = typed_episode_end(token_list, idx, tokens.get_index(next_meaningful))
+                        after_num = cls._next_meaningful_token(episode_end or next_meaningful, tokens)
+                        text_follows = after_num and not after_num.possibilities
+                        is_typed_episode = episode_end and not cls._has_episode_after(episode_end, tokens)
+                        has_article = title_candidates and cls._prev_is_article(title_candidates)
+                        is_year = next_meaningful.possibilities.keys() & {Tag.YEAR, Tag.SERIES_YEAR}
+                        if (is_zero_padded or is_typed_episode) and not (text_follows or has_article or is_year):
+                            found_metadata = True
+                            continue
 
             # Metadata token — title region is over
             if has_metadata:
@@ -268,20 +289,6 @@ class TitlePossibilityRule(PossibilityRule):
                 if type_poss.element and type_poss.element.canonical and not token.bracket_group:
                     title_candidates.append(token)
                     continue
-                # If TYPE is followed by a zero-padded number, it's metadata (e.g., "movie 02")
-                # Bare numbers (9, 12) without context delimiter are title ("movie 9")
-                next_meaningful = cls._next_meaningful_token(token, tokens)
-                if next_meaningful and Tag.SEQUENCE_NUMBER in next_meaningful.possibilities:
-                    is_zero_padded = (len(next_meaningful.content) == 2
-                                      and next_meaningful.content[0] == '0'
-                                      and next_meaningful.content[1].isdigit())
-                    after_num = cls._next_meaningful_token(next_meaningful, tokens)
-                    text_follows = after_num and not after_num.possibilities
-                    has_article = title_candidates and cls._prev_is_article(title_candidates)
-                    is_year = Tag.YEAR in next_meaningful.possibilities or Tag.SERIES_YEAR in next_meaningful.possibilities
-                    if is_zero_padded and not text_follows and not has_article and not is_year:
-                        found_metadata = True
-                        continue
                 if cls._has_unknown_text_eventually(token, tokens):
                     title_candidates.append(token)
                     continue
@@ -593,7 +600,7 @@ class TitlePossibilityRule(PossibilityRule):
                 continue
             if in_bracket:
                 continue
-            if Tag.SEQUENCE_NUMBER in token.possibilities:
+            if is_episode_anchor(token):
                 last_seq_idx = i
         anchor_idx = last_seq_idx
         stop_before_idx = -1  # if backed up, don't include the original last seq token
@@ -1099,7 +1106,7 @@ class TitlePossibilityRule(PossibilityRule):
                 continue
             if in_bracket:
                 continue
-            if Tag.SEQUENCE_NUMBER in token.possibilities:
+            if is_episode_anchor(token):
                 last_seq_idx = i
 
         if last_seq_idx < 0:
