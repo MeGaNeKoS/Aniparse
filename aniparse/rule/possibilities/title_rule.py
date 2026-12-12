@@ -131,7 +131,7 @@ class TitlePossibilityRule(PossibilityRule):
                 # Exception: TYPE or ambiguous labels in title flow without context delimiter
                 # — no dash separating from previous title, preceded by plain text
                 ambiguous_labels = token.possibilities.keys() & (cls.AMBIGUOUS_IN_TITLE | {Tag.TYPE})
-                if (ambiguous_labels and title_candidates
+                if (not found_metadata and ambiguous_labels and title_candidates
                         and not cls._context_delim_before(token, tokens)
                         and cls._prev_is_unknown(token, tokens)):
                     title_candidates.append(token)

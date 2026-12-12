@@ -66,7 +66,7 @@ def build_default_possibilities() -> Possibilities:
         ContextDelimiterPossibilityRule,
     )
     from aniparse.rule.possibilities.context_dependent_expansion_rule import (
-        ContextDependentExpansionPossibilityRule,
+        ContextDependentExpansionPossibilityRule, LocalizedMetadataPossibilityRule,
     )
     from aniparse.rule.possibilities.episode_marker_rule import EpisodeMarkerRule
     from aniparse.rule.possibilities.number_rule import NumberPossibilityRule
@@ -85,6 +85,7 @@ def build_default_possibilities() -> Possibilities:
     possibilities.add_rule(EpisodeMarkerRule)
     possibilities.add_rule(NumberPossibilityRule)
     possibilities.add_rule(YearPossibilityRule)
+    possibilities.add_rule(LocalizedMetadataPossibilityRule)
     possibilities.add_rule(BracketContentPossibilityRule)
     possibilities.add_rule(ZoneAssignmentPossibilityRule)
     possibilities.add_rule(ContextDependentExpansionPossibilityRule)

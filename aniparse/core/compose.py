@@ -10,6 +10,7 @@ from aniparse.core.filename import split_media_extension
 from aniparse.core.rhythm import DelimiterProfile
 from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
+from aniparse.keyword.LANG import has_equivalent_language
 from aniparse.output_schemas import (
     Metadata,
     SequenceIdentifierNumber,
@@ -296,17 +297,17 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     if subs_term:
         subs_term = _normalize_subs_terms(subs_term)
 
-    # Filter CJK-only language entries (redundant with English equivalents)
     if language:
-        language = [l for l in language if re.search(r'[a-zA-Z]', l)]
+        labels = {term.casefold() for term in language}
+        language = [term for term in language if not has_equivalent_language(term, labels)]
         # Deduplicate (case-insensitive, preserve first occurrence)
         seen_lang = set()
         deduped = []
-        for l in language:
-            key = l.lower()
+        for term in language:
+            key = term.lower()
             if key not in seen_lang:
                 seen_lang.add(key)
-                deduped.append(l)
+                deduped.append(term)
         language = deduped
 
     video_resolution_dicts = _build_video_resolutions(tokens)
