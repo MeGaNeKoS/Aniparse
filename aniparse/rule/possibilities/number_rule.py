@@ -4,6 +4,7 @@ from aniparse.abstraction.parser_base import AbstractParser, PossibilityRule
 from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.episode_marker import EPISODE_PREFIX
+from aniparse.core.numbers import parse_integer
 from aniparse.core.token import Token
 from aniparse.core.token_tags import Tag
 from aniparse.rule.possibilities.known_title import is_title_decimal
@@ -22,7 +23,7 @@ def get_number_from_ordinal(content, config: ParserConfig) -> str:
     for suffix in config.ordinal_suffixes:
         if lower.endswith(suffix):
             num_part = lower[:-len(suffix)]
-            if num_part.isdigit():
+            if num_part.isdecimal():
                 return num_part
     return ""
 
@@ -52,12 +53,12 @@ class NumberPossibilityRule(PossibilityRule):
                         prev.possibilities[Tag.SEQUENCE_NUMBER].descriptor = Tag.SEASON
 
             # Reduce checking for number that most likely a file checksum
-            if token.content.isdigit() and Tag.FILE_CHECKSUM not in token.possibilities:
+            num_val = parse_integer(token.content)
+            if num_val is not None and Tag.FILE_CHECKSUM not in token.possibilities:
                 if cls._is_leading_index(parser, token):
                     token.add_possibility(Tag.FILE_INDEX)
                     continue
-                num_val_year = int(token.content)
-                if config.year_min <= num_val_year <= config.year_max:
+                if config.year_min <= num_val <= config.year_max:
                     token.add_possibility(Tag.SERIES_YEAR)
 
                 token.add_possibility(Tag.SEQUENCE_NUMBER)
@@ -71,7 +72,6 @@ class NumberPossibilityRule(PossibilityRule):
                     next_tok.add_possibility(Tag.SEQUENCE_PART, base_score=1.5)
 
                 # Common bare resolution values (e.g. "1080" without "p")
-                num_val = int(token.content)
                 if num_val in constant.COMMON_RESOLUTIONS:
                     token.add_possibility(Tag.VIDEO_RESOLUTION)
 
@@ -97,7 +97,7 @@ class NumberPossibilityRule(PossibilityRule):
                         if episode_range.content not in config.range_separator:
                             continue
                         if (
-                                next_token.content.isdigit() or
+                                next_token.content.isdecimal() or
                                 Tag.SEQUENCE_NUMBER in next_token.possibilities or
                                 Tag.SEQUENCE_PREFIX in next_token.possibilities or
                                 Tag.SEQUENCE_NUMBER in next_token.possibilities
@@ -111,14 +111,14 @@ class NumberPossibilityRule(PossibilityRule):
                         token.remove_possibility(Tag.SEQUENCE_NUMBER)
                         next_token.add_possibility(Tag.SEQUENCE_NUMBER)
 
-                    if next_token.content.isdigit():
+                    if next_token.content.isdecimal():
                         # check if there's a token in between
                         if parser.tokens.get_index(next_token) - parser.tokens.get_index(token) > 1:
                             skipped_word = parser.filename[token.index + len(token.content):next_token.index]
                             if len(skipped_word) == 3 and skipped_word[0] == skipped_word[2]:
                                 skipped_word = skipped_word[1]
                             if constant.DOT in skipped_word and not is_title_decimal(parser, token, next_token):
-                                if (token.content > next_token.content and int(token.content) >= 2
+                                if (token.content > next_token.content and num_val >= 2
                                         and Tag.VIDEO_TERM not in token.possibilities):
                                     token.add_possibility(Tag.AUDIO_TERM, base_score=1.5)
                                     next_token.add_possibility(Tag.AUDIO_TERM, base_score=1.5)

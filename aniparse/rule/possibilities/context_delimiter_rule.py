@@ -1,4 +1,5 @@
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
+from aniparse.core.numbers import parse_integer
 from aniparse.core.token_tags import Tag
 
 
@@ -9,7 +10,7 @@ class ContextDelimiterPossibilityRule(PossibilityRule):
 
         if profile.file_index_end is not None:
             first_token = parser.tokens.tokens[0] if parser.tokens.tokens else None
-            if first_token and first_token.content.isdigit():
+            if first_token and parse_integer(first_token.content) is not None:
                 first_token.add_possibility(Tag.FILE_INDEX)
 
         for token in parser.tokens:

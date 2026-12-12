@@ -40,6 +40,7 @@ DOT = "."  # Decimal separator in titles (e.g., "3.33")
 COMMA = ","  # List separator
 
 # Video resolution suffixes (e.g., 1080p, 720i, 4k)
+VIDEO_DIMENSION_SEPARATOR = r"\s*[x×ｘ]\s*"
 VIDEO_RESOLUTION_SUFFIXES = frozenset({"p", "i"})
 VIDEO_RESOLUTION_MULTIPLIER_SUFFIXES = frozenset({"k"})
 

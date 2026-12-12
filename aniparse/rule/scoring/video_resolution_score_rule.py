@@ -1,12 +1,19 @@
 from __future__ import annotations
 
-from math import gcd
+from fractions import Fraction
 
 from aniparse.abstraction.score_base import ScoreRule
 from aniparse.core.token_tags import Tag
 from aniparse.core.token import Token, Tokens
 from aniparse.core import constant
 from aniparse.core.constant import COMMON_RESOLUTIONS
+from aniparse.core.numbers import parse_integer
+
+
+ASPECT_RATIOS = tuple(Fraction(width, height) for width, height in (
+    (4, 3), (16, 9), (185, 100), (235, 100), (239, 100), (240, 100), (21, 9),
+))
+ASPECT_TOLERANCE = Fraction(5, 100)
 
 
 class VideoResolutionScoreRule(ScoreRule):
@@ -14,7 +21,7 @@ class VideoResolutionScoreRule(ScoreRule):
 
     @classmethod
     def apply(cls, token: Token, tokens: Tokens):
-        if not token.content.isdigit():
+        if parse_integer(token.content) is None:
             return
 
         video_resolution_tokens = cls.get_video_resolution_tokens(token, tokens)
@@ -25,7 +32,7 @@ class VideoResolutionScoreRule(ScoreRule):
     @classmethod
     def check_neighbor_tokens(cls, start_token: Token, tokens: Tokens, video_resolution_tokens: list[Token]):
         # Strong boost for common resolutions inside brackets (e.g. [720], [1080])
-        if start_token.content.isdigit() and int(start_token.content) in COMMON_RESOLUTIONS:
+        if parse_integer(start_token.content) in COMMON_RESOLUTIONS:
             prev_is_bracket = False
             next_is_bracket = False
             for pt in tokens.loop_backward(start_token):
@@ -76,42 +83,23 @@ class VideoResolutionScoreRule(ScoreRule):
 
     @classmethod
     def apply_common_patterns(cls, video_resolution_tokens: list[Token]):
-        number_tokens = [t for t in video_resolution_tokens if t.content.isdigit()]
-        for t in number_tokens:
-            if int(t.content) > 100:
-                t.add_score(cls.categoryType, 0.25)
-            else:
-                t.add_score(cls.categoryType, -0.5)
-        if len(number_tokens) == 2:
-            a = int(number_tokens[0].content)
-            b = int(number_tokens[1].content)
-            divisor = gcd(a, b)
-            simplified_a = a // divisor
-            simplified_b = b // divisor
-            if simplified_a < simplified_b:
-                simplified_a, simplified_b = simplified_b, simplified_a
-            aspect_ratios = [
-                (4, 3), (16, 9), (185, 100), (235, 100),
-                (239, 100), (240, 100), (21, 9),
-            ]
-            for aspect_ratio in aspect_ratios:
-                ratio = simplified_a / simplified_b
-                common_ratio_float = aspect_ratio[0] / aspect_ratio[1]
-                tolerance = 0.05 * common_ratio_float
-                error = abs(ratio - common_ratio_float)
-                if error <= tolerance:
-                    for t in video_resolution_tokens:
-                        t.add_score(Tag.VIDEO_RESOLUTION, round(0.25 * (1 - error), 2))
-                    break
-
-        if not number_tokens:
+        dimensions = []
+        for token in video_resolution_tokens:
+            value = parse_integer(token.content)
+            if value is None:
+                continue
+            dimensions.append(value)
+            token.add_score(cls.categoryType, 0.25 if value > 100 else -0.5)
+        if not dimensions:
             return
+        if len(dimensions) == 2 and all(dimensions):
+            cls._score_aspect_ratio(video_resolution_tokens, dimensions)
 
         if len(video_resolution_tokens) == 1:
-            if int(number_tokens[0].content) > 100:
+            if dimensions[0] > 100:
                 video_resolution_tokens[0].add_score(cls.categoryType, 0.25)
         elif len(video_resolution_tokens) == 2:
-            if int(number_tokens[0].content) > 100:
+            if dimensions[0] > 100:
                 video_resolution_tokens[0].add_score(cls.categoryType, 0.25)
                 if video_resolution_tokens[1].content in constant.VIDEO_RESOLUTION_SUFFIXES:
                     video_resolution_tokens[0].add_score(cls.categoryType, 0.5)
@@ -119,6 +107,17 @@ class VideoResolutionScoreRule(ScoreRule):
             if video_resolution_tokens[1].content in constant.VIDEO_RESOLUTION_MULTIPLIER_SUFFIXES:
                 video_resolution_tokens[0].add_score(cls.categoryType, 0.25)
                 video_resolution_tokens[1].add_score(cls.categoryType, 0.25)
+
+    @classmethod
+    def _score_aspect_ratio(cls, tokens: list[Token], dimensions: list[int]) -> None:
+        ratio = Fraction(max(dimensions), min(dimensions))
+        for common_ratio in ASPECT_RATIOS:
+            error = abs(ratio - common_ratio)
+            if error <= ASPECT_TOLERANCE * common_ratio:
+                bonus = round(0.25 * (1 - float(error)), 2)
+                for token in tokens:
+                    token.add_score(cls.categoryType, bonus)
+                return
 
     @classmethod
     def get_video_resolution_tokens(cls, start_token: Token, tokens: Tokens):

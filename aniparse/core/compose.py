@@ -7,6 +7,7 @@ from typing import Optional
 from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
+from aniparse.core.numbers import parse_decimal, parse_integer
 from aniparse.core.rhythm import DelimiterProfile
 from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
@@ -111,14 +112,21 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
 
         elif label == Tag.SEQUENCE_NUMBER:
             canonical = poss.element.canonical if poss and poss.element else ""
-            num = _try_int(canonical if canonical.isdecimal() else token.content)
+            raw_number = canonical if canonical.isdecimal() else token.content
+            num = parse_integer(raw_number)
+            if num is None and raw_number.isdecimal():
+                continue
             if num is None and re.fullmatch(r"\d+\.\d+", canonical):
-                num = float(canonical)
+                num = parse_decimal(canonical)
+                if num is None:
+                    continue
             # For ordinals (e.g. "2nd"), extract the number part via config
             if num is None and config:
                 ordinal_val = get_number_from_ordinal(token.content, config)
-                if ordinal_val.isdigit():
-                    num = int(ordinal_val)
+                if ordinal_val:
+                    num = parse_integer(ordinal_val)
+                    if num is None:
+                        continue
                 # Look ahead for SEQUENCE_PREFIX to set context
                 for j in range(i + 1, len(token_list)):
                     ft = token_list[j]
@@ -240,7 +248,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
             checksum_tokens.append(token)
 
         elif label == Tag.FILE_INDEX:
-            idx = _try_int(token.content)
+            idx = parse_integer(token.content)
             file_index = idx if idx is not None else token.content
 
         elif label == Tag.RELEASE_INFORMATION:
@@ -366,7 +374,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     year_tokens: list[Token] = []
     for token in tokens:
         if token.category == Tag.YEAR:
-            num = _try_int(token.content)
+            num = parse_integer(token.content)
             if num is not None:
                 year_entries.append({"number": num})
                 year_tokens.append(token)
@@ -576,7 +584,7 @@ def _classify_component(tokens):
             and meaningful[1].category == Tag.SEQUENCE_NUMBER):
         poss = meaningful[0].possibilities.get(Tag.SEQUENCE_PREFIX)
         if poss and poss.descriptor == Tag.SEASON:
-            num = _try_int(meaningful[1].content)
+            num = parse_integer(meaningful[1].content)
             return {"kind": Tag.SEASON, "number": num if num is not None else meaningful[1].content}
 
     # Type: TYPE token (possibly followed by plural 's')
@@ -937,10 +945,11 @@ def _merge_decimals(entries: list, token_list: list) -> list:
             if t2_pos - t1_pos == 2:
                 between = token_list[t1_pos + 1]
                 if between.content == constant.DOT and between.category == Tag.DELIMITER:
-                    decimal_val = float(f"{t1.content}.{t2.content}")
-                    result.append({"number": decimal_val})
-                    skip_next = True
-                    continue
+                    decimal_val = parse_decimal(f"{t1.content}.{t2.content}")
+                    if decimal_val is not None:
+                        result.append({"number": decimal_val})
+                        skip_next = True
+                        continue
         result.append(entry)
     return result
 
@@ -1096,13 +1105,6 @@ def _normalize_type(token: Token) -> str:
     return token.content.lower()
 
 
-def _try_int(s: str):
-    try:
-        return int(s)
-    except (ValueError, TypeError):
-        return None
-
-
 def _normalize_audio_terms(terms: list[str]) -> list[str]:
     result = []
     seen = set()
@@ -1158,6 +1160,8 @@ def _build_video_resolutions(tokens: Tokens) -> list[dict]:
     resolutions = []
     for group in groups:
         combined = "".join(t.content for t in group).lower()
+        if any(not parse_integer(part) for part in re.findall(r"\d+", combined)):
+            continue
 
         match = re.match(r'^(\d+)([pi])$', combined)
         if match:
@@ -1174,15 +1178,15 @@ def _build_video_resolutions(tokens: Tokens) -> list[dict]:
             })
             continue
 
-        match = re.match(r'^(\d+)[x×](\d+)$', combined)
+        match = re.fullmatch(rf"(\d+){constant.VIDEO_DIMENSION_SEPARATOR}(\d+)([pi])?", combined)
         if match:
-            resolutions.append({
-                "video_width": int(match.group(1)),
-                "video_height": int(match.group(2)),
-            })
+            dimensions: dict[str, int | str] = {"video_width": int(match[1]), "video_height": int(match[2])}
+            if match[3]:
+                dimensions["scan_method"] = match[3]
+            resolutions.append(dimensions)
             continue
 
-        if combined.isdigit():
+        if combined.isdecimal():
             num = int(combined)
             if num > 100:
                 entry: dict[str, int | str] = {"video_height": num}

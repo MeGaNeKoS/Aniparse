@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from aniparse.core import constant
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
+from aniparse.core.numbers import parse_integer
 from aniparse.core.token_tags import Tag
 
 
@@ -42,9 +43,6 @@ class YearPossibilityRule(PossibilityRule):
                 continue
 
             candidate = non_delim[0]
-            if not candidate.content.isdigit():
-                continue
-
-            val = int(candidate.content)
-            if parser.config.year_min <= val <= parser.config.year_max:
+            val = parse_integer(candidate.content)
+            if val is not None and parser.config.year_min <= val <= parser.config.year_max:
                 candidate.add_possibility(Tag.SERIES_YEAR, base_score=2.0)
