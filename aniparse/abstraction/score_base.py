@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Type
 
 from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
@@ -24,18 +23,31 @@ class ScoreRule(ABC):
 
 class Score:
     def __init__(self, default_rules: tuple[type[ScoreRule], ...] = ()):
-        self.descriptor: dict[Tag, list[Type[ScoreRule]]] = {}
-        self._default_rules = frozenset(default_rules)
+        self.descriptor: dict[Tag, list[type[ScoreRule]]] = {}
+        self._default_rules: dict[Tag, list[type[ScoreRule]]] = {}
+        self._custom_rules: list[tuple[Tag, type[ScoreRule]]] = []
         for rule in default_rules:
-            self.add_rule(rule.descriptorType.group, rule)
+            group = rule.descriptorType.group
+            self._default_rules.setdefault(group, []).append(rule)
+            self.descriptor.setdefault(group, []).append(rule)
 
-    def add_rule(self, descriptor: Tag, rule: Type[ScoreRule]):
+    def add_rule(self, descriptor: Tag, rule: type[ScoreRule]):
         self.descriptor.setdefault(descriptor, []).append(rule)
+        target = rule.descriptorType if rule.descriptorType.group == descriptor else descriptor
+        self._custom_rules.append((target, rule))
 
     def calculate(self, possibility: Tag, token: Token, tokens: Tokens):
-        for rule in self.descriptor.get(possibility, []):
-            context = tokens.context_for(token) if rule in self._default_rules else tokens
-            rule.apply(token, context)
+        for rule in self._default_rules.get(possibility, ()):
+            if possibility not in token.possibilities:
+                return
+            rule.apply(token, tokens.context_for(token))
+
+        for target, rule in self._custom_rules:
+            candidate = token.possibilities.get(possibility)
+            if candidate is None:
+                return
+            if target == possibility or (target == candidate.descriptor and target.group != target):
+                rule.apply(token, tokens)
 
 
 class MetadataScoreRule(ScoreRule):

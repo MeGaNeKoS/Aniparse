@@ -71,7 +71,7 @@ def resolve(tokens: Tokens) -> None:
                     if not has_override:
                         label = Tag.BRACKET
 
-            token._category = label
+            token._resolve_category(label)
 
 
 def calculate_confidence(tokens: Tokens) -> float:

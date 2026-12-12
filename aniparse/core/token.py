@@ -1,7 +1,8 @@
 from __future__ import annotations
 
 import weakref
-from typing import Union, Iterator, Literal, List, Set, Dict, Optional
+from collections.abc import Collection
+from typing import Union, Iterator, Literal, List, Dict, Optional
 
 from aniparse.abstraction.keyword_base import ElementEntry
 from aniparse.core.token_tags import Tag
@@ -59,10 +60,16 @@ class Token:
     def category(self, new_category):
         raise AttributeError('Cannot set category directly.')
 
-    def add_possibility(self, possibilities: Union[Tag, List[Tag], Set[Tag]],
+    def _resolve_category(self, category: Tag) -> None:
+        previous = self._category
+        if category != previous:
+            self._category = category
+            self._notify_category_observers(previous)
+
+    def add_possibility(self, possibilities: Tag | Collection[Tag],
                         element: Optional[ElementEntry] = None, base_score: float = 0.0):
         """Adds one or more possibilities to the token."""
-        if not isinstance(possibilities, (list, set)):
+        if isinstance(possibilities, Tag):
             possibilities = [possibilities]
 
         for possibility in possibilities:
@@ -83,27 +90,44 @@ class Token:
 
         self._notify_possibilities_observers('add', possibilities)
 
-    def remove_possibility(self, possibilities: Union[Tag, List[Tag]] = None):
+    def remove_possibility(self, possibilities: Tag | Collection[Tag] | None = None):
         """Removes one or more possibilities from the token."""
-        if not possibilities:
-            possibilities = list(self._possibilities.keys())
-        elif not isinstance(possibilities, list):
+        if possibilities is None:
+            possibilities = list(self._possibilities)
+        elif isinstance(possibilities, Tag):
             possibilities = [possibilities]
 
+        removed = []
         for possibility in possibilities:
-            self._possibilities.pop(possibility, None)
+            label = self._possibility_label(possibility)
+            if label is not None:
+                del self._possibilities[label]
+                removed.append(possibility)
 
-        self._notify_possibilities_observers('remove', possibilities)
+        if removed:
+            self._notify_possibilities_observers('remove', removed)
+
+    def _possibility_label(self, tag: Tag) -> Tag | None:
+        if tag in self._possibilities:
+            return tag
+        label = tag.group
+        if label == tag:
+            return None
+        possibility = self._possibilities.get(label)
+        if possibility is not None and possibility.descriptor == tag:
+            return label
+        return next((key for key, candidate in self._possibilities.items() if candidate.descriptor == tag), None)
 
     def add_score(self, label: Tag, delta: float):
         """Add delta to score for a given label."""
-        if label in self._possibilities:
-            self._possibilities[label].score += delta
+        possibility = self._possibility_label(label)
+        if possibility is not None:
+            self._possibilities[possibility].score += delta
 
     def get_score(self, label: Tag) -> float:
         """Get the score for a given label, 0.0 if not present."""
-        p = self._possibilities.get(label)
-        return p.score if p else 0.0
+        possibility = self._possibility_label(label)
+        return self._possibilities[possibility].score if possibility is not None else 0.0
 
     def get_best_possibility(self) -> Optional[tuple[Tag, Possibility]]:
         """Return (Label, Possibility) with highest score, or None."""
@@ -113,11 +137,15 @@ class Token:
 
     def _notify_category_observers(self, old_category: Tag):
         for observer in self._observers:
-            observer.token_category_changed(self, old_category)
+            callback = getattr(observer, 'token_category_changed', None)
+            if callback is not None:
+                callback(self, old_category)
 
-    def _notify_possibilities_observers(self, action: PossibilityAction, possibility):
+    def _notify_possibilities_observers(self, action: PossibilityAction, possibilities: Collection[Tag]):
         for observer in self._observers:
-            observer.token_possibilities_changed(self, action, possibility)
+            callback = getattr(observer, 'token_possibilities_changed', None)
+            if callback is not None and getattr(callback, '__func__', None) is not Tokens.token_possibilities_changed:
+                callback(self, action, possibilities)
 
     def add_observer(self, observer: 'Tokens'):
         self._observers.add(observer)
@@ -133,22 +161,41 @@ class Tokens:
 
     def __init__(self):
         self.tokens: List[Token] = []
-        self.lookup_category: dict[Tag, list] = {}
-        self.lookup_possibilities: dict[Tag, list] = {}
+        self._lookup_category: dict[Tag, list[Token]] | None = None
         self._contexts: dict[Token, Tokens] = {}
         self._suffix: tuple[Token, ...] = ()
 
     def __iter__(self) -> Iterator[Token]:
         return iter(self.tokens)
 
+    @property
+    def lookup_category(self) -> dict[Tag, list[Token]]:
+        if self._lookup_category is None:
+            categories: dict[Tag, list[Token]] = {}
+            for token in dict.fromkeys(self.tokens):
+                categories.setdefault(token.category, []).append(token)
+            self._lookup_category = categories
+        return self._lookup_category
+
+    @property
+    def lookup_possibilities(self) -> dict[Tag, list[Token]]:
+        possibilities: dict[Tag, list[Token]] = {}
+        for token in dict.fromkeys(self.tokens):
+            labels = set(token.possibilities)
+            labels.update(candidate.descriptor for candidate in token.possibilities.values())
+            for label in labels:
+                possibilities.setdefault(label, []).append(token)
+        return possibilities
+
     def add_token(self, token: Token):
         self.tokens.append(token)
-        self.lookup_category.setdefault(token.category, []).append(token)
+        self._lookup_category = None
         token.add_observer(self)
 
     def separate_suffix(self, start: int) -> None:
         self._suffix = tuple(self.tokens[start:])
         del self.tokens[start:]
+        self._lookup_category = None
 
     def restore_suffix(self) -> None:
         if not self._suffix:
@@ -159,6 +206,7 @@ class Tokens:
                 context.add_token(token)
                 self._contexts[token] = context
         self.tokens.extend(self._suffix)
+        self._lookup_category = None
         self._suffix = ()
 
     def context_for(self, token: Token) -> Tokens:
@@ -219,7 +267,7 @@ class Tokens:
         return self.find_in_tokens(tokens, category_in, category_not_in, content_in, content_not_in)
 
     def get_categories(self, category: Tag):
-        return self.lookup_category[category]
+        return self.lookup_category.get(category, [])
 
     def get_token(self, index: int) -> Union[Token, None]:
         """Retrieve the token by a given character position in the filename."""
@@ -233,7 +281,7 @@ class Tokens:
 
     def insert(self, index: int, token: Token) -> None:
         self.tokens.insert(index, token)
-        self.lookup_category[token.category].append(token)
+        self._lookup_category = None
         token.add_observer(self)
 
     def insert_after(self, token: Token, new_token: Token) -> None:
@@ -273,22 +321,16 @@ class Tokens:
 
     def remove_token(self, token: Token):
         self.tokens.remove(token)
-        self.lookup_category[token.category].remove(token)
-        token.remove_observer(self)
+        self._lookup_category = None
+        if token not in self.tokens:
+            token.remove_observer(self)
+            context = self._contexts.pop(token, None)
+            if context is not None:
+                context.remove_token(token)
 
     def token_category_changed(self, token: Token, old_category: Tag):
-        self.lookup_category[old_category].remove(token)
-        self.lookup_category[token.category].append(token)
+        self._lookup_category = None
 
-    def token_possibilities_changed(self, token: Token,
-                                    action: PossibilityAction,
-                                    possibilities: list[Tag]):
-        if action == 'add':
-            for possibility in possibilities:
-                self.lookup_possibilities.setdefault(possibility, []).append(token)
-        elif action == 'remove':
-            for possibility in possibilities:
-                try:
-                    self.lookup_possibilities.get(possibility, []).remove(token)
-                except Exception:
-                    pass
+    def token_possibilities_changed(self, token: Token, action: PossibilityAction,
+                                    possibilities: Collection[Tag]) -> None:
+        return None

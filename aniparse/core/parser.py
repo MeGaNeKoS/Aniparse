@@ -165,16 +165,9 @@ class ParserProcessor(BaseParser):
                 t2.bracket_group = token.bracket_group
                 t1.zone = token.zone
                 t2.zone = token.zone
-                # Replace in token list and register with Tokens container
-                token.remove_observer(self.tokens)
-                token_list[i:i + 1] = [t1, t2]
-                t1.add_observer(self.tokens)
-                t2.add_observer(self.tokens)
-                self.tokens.lookup_category.setdefault(t1.category, []).append(t1)
-                self.tokens.lookup_category.setdefault(t2.category, []).append(t2)
-                # Remove old token from lookup
-                if token in self.tokens.lookup_category.get(token.category, []):
-                    self.tokens.lookup_category[token.category].remove(token)
+                self.tokens.remove_token(token)
+                self.tokens.insert(i, t1)
+                self.tokens.insert(i + 1, t2)
                 t2.split_boundary = True  # mark for compose group-breaking
                 for entry in p_entries:
                     self.process_entry(prefix, [t1], entry)
