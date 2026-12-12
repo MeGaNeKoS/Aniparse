@@ -250,27 +250,7 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
                 if t.category == Tag.DELIMITER and t.content.strip() == '':
                     break  # space before close ] means it's not a bracket group
 
-        # Find all bracket groups
-        bracket_groups = []
-        i = 0
-        while i < len(token_list):
-            token = token_list[i]
-            if Tag.BRACKET in token.possibilities and token.content in constant.OPEN_BRACKETS:
-                inside = []
-                close_idx = None
-                expected_close = constant.BRACKET_PAIRS.get(token.content)
-                for j in range(i + 1, len(token_list)):
-                    t = token_list[j]
-                    if Tag.BRACKET in t.possibilities and t.content == expected_close:
-                        close_idx = j
-                        break
-                    inside.append(t)
-                if close_idx is not None:
-                    bracket_groups.append((i, inside, close_idx))
-                    i = close_idx + 1
-                    continue
-            i += 1
-
+        bracket_groups = parser.delimiter_profile.labeled_brackets(token_list)
 
         if not bracket_groups:
             # Still check for trailing release group in bracketless filenames

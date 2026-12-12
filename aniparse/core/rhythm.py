@@ -4,9 +4,10 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from aniparse.core import constant
+from aniparse.core.token_tags import Tag
 
 if TYPE_CHECKING:
-    from aniparse.core.token import Tokens
+    from aniparse.core.token import Token, Tokens
 
 
 @dataclass
@@ -27,6 +28,14 @@ class DelimiterProfile:
     is_uniform: bool = False
     file_index_end: int | None = None
     bracket_groups: list[BracketGroup] = field(default_factory=list)
+
+    def labeled_brackets(self, token_list: list[Token]) -> list[tuple[int, list[Token], int]]:
+        return [
+            (group.open_pos, token_list[group.open_pos + 1:group.close_pos], group.close_pos)
+            for group in self.bracket_groups
+            if Tag.BRACKET in token_list[group.open_pos].possibilities
+            and Tag.BRACKET in token_list[group.close_pos].possibilities
+        ]
 
 
 def analyze_delimiters(tokens: Tokens) -> DelimiterProfile:
@@ -91,30 +100,30 @@ def _detect_file_index(tokens: Tokens, profile: DelimiterProfile):
 def _detect_bracket_groups(tokens: Tokens, profile: DelimiterProfile):
     """Detect bracket groups and annotate tokens with their bracket group info."""
     token_list = tokens.tokens
+    matched_closes = {}
+    open_brackets = []
+    for position, token in enumerate(token_list):
+        token.bracket_group = None
+        expected_close = constant.BRACKET_PAIRS.get(token.content)
+        if expected_close is not None:
+            open_brackets.append((position, expected_close))
+        elif open_brackets and token.content == open_brackets[-1][1]:
+            open_pos, _ = open_brackets.pop()
+            matched_closes[open_pos] = position
+
     groups = []
-    i = 0
-    while i < len(token_list):
-        t = token_list[i]
-        if t.content in constant.OPEN_BRACKETS:
-            # Find matching close bracket of same type
-            expected_close = constant.BRACKET_PAIRS.get(t.content)
-            for j in range(i + 1, len(token_list)):
-                if token_list[j].content == expected_close:
-                    bg = BracketGroup(
-                        group_index=len(groups),
-                        open_pos=i,
-                        close_pos=j,
-                    )
-                    groups.append(bg)
-                    # Annotate interior tokens
-                    for k in range(i + 1, j):
-                        token_list[k].bracket_group = bg
-                    i = j + 1
-                    break
-            else:
-                i += 1
-        else:
-            i += 1
+    position = 0
+    while position < len(token_list):
+        close_pos = matched_closes.get(position)
+        if close_pos is None:
+            position += 1
+            continue
+
+        group = BracketGroup(group_index=len(groups), open_pos=position, close_pos=close_pos)
+        groups.append(group)
+        for token in token_list[position + 1:close_pos]:
+            token.bracket_group = group
+        position = close_pos + 1
 
     if groups:
         groups[0].is_first = True

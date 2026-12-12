@@ -57,7 +57,7 @@ def build_default_score() -> Score:
 
 def build_default_possibilities() -> Possibilities:
     from aniparse.rule.possibilities.bracket_content_rule import (
-        BracketContentPossibilityRule,
+        BracketContentPossibilityRule, LeadingBracketPossibilityRule,
     )
     from aniparse.rule.possibilities.checksum_placeholder_rule import (
         ChecksumPlaceholderPossibilityRule,
@@ -80,6 +80,7 @@ def build_default_possibilities() -> Possibilities:
     )
 
     possibilities = Possibilities()
+    possibilities.add_rule(LeadingBracketPossibilityRule)
     possibilities.add_rule(ChecksumPlaceholderPossibilityRule)
     possibilities.add_rule(ContextDelimiterPossibilityRule)
     possibilities.add_rule(EpisodeMarkerRule)

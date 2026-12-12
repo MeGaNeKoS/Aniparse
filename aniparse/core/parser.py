@@ -104,7 +104,10 @@ class ParserProcessor(BaseParser):
             for entry in self.word_list_manager.find(token.content, fuzzy=fuzzy, threshold=threshold):
                 self.process_entry(token.content, [token], entry)
 
+        before_split = len(self.tokens.tokens)
         self._resplit_compound_tokens()
+        if len(self.tokens.tokens) != before_split:
+            self.delimiter_profile = analyze_delimiters(self.tokens)
         self.possibilities.apply_all(self)
 
     def _resplit_compound_tokens(self):

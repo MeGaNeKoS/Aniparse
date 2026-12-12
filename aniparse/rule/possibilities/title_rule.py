@@ -384,7 +384,7 @@ class TitlePossibilityRule(PossibilityRule):
 
         # If no title found by first pass, check for bracket-enclosed title
         if not title_candidates:
-            cls._detect_bracket_title(tokens)
+            cls._detect_bracket_title(parser)
 
         # Second pass: detect episode titles (UNKNOWN tokens after last SEQUENCE_NUMBER, outside brackets)
         cls._detect_episode_title(tokens, extension_token)
@@ -1000,34 +1000,14 @@ class TitlePossibilityRule(PossibilityRule):
         return None
 
     @classmethod
-    def _detect_bracket_title(cls, tokens):
+    def _detect_bracket_title(cls, parser: AbstractParser):
         """Detect title inside a bracket group when no outside-bracket title was found.
 
         Pattern: [release_group][long title text] ep02 [metadata]
         A bracket group with many unknown words before episode markers is a title.
         """
-        token_list = tokens.tokens
-
-        # Find bracket groups
-        bracket_groups = []
-        i = 0
-        while i < len(token_list):
-            t = token_list[i]
-            if Tag.BRACKET in t.possibilities and t.content in constant.OPEN_BRACKETS:
-                inside = []
-                close_idx = None
-                expected_close = constant.BRACKET_PAIRS.get(t.content)
-                for j in range(i + 1, len(token_list)):
-                    tj = token_list[j]
-                    if Tag.BRACKET in tj.possibilities and tj.content == expected_close:
-                        close_idx = j
-                        break
-                    inside.append(tj)
-                if close_idx is not None:
-                    bracket_groups.append((i, inside, close_idx))
-                    i = close_idx + 1
-                    continue
-            i += 1
+        token_list = parser.tokens.tokens
+        bracket_groups = parser.delimiter_profile.labeled_brackets(token_list)
 
         if len(bracket_groups) < 2:
             return
@@ -1064,7 +1044,7 @@ class TitlePossibilityRule(PossibilityRule):
             has_metadata_bracket_after = False
             for j in range(close_idx + 1, len(token_list)):
                 t = token_list[j]
-                if Tag.DELIMITER in t.possibilities:
+                if Tag.DELIMITER in t.possibilities or t.content in constant.DASHES:
                     continue
                 if Tag.SEQUENCE_PREFIX in t.possibilities:
                     has_episode_after = True

@@ -1,8 +1,42 @@
 from __future__ import annotations
 
+import re
+
 from aniparse.core import constant
+from aniparse.core.rhythm import analyze_delimiters
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
+
+
+LEADING_GROUP = re.compile(r"\[(?:(?P<duplicate>\[)[^\[\]\s]+\](?!\])|[^\[\]\s]+(?P<reversed>\[)(?=[ _]))")
+
+
+class LeadingBracketPossibilityRule(PossibilityRule):
+    @classmethod
+    def apply(cls, parser: AbstractParser):
+        filename = parser.filename
+        if not filename.startswith("["):
+            return
+        match = LEADING_GROUP.match(filename)
+        if not match:
+            return
+
+        tokens = parser.tokens
+        imbalance = filename.count("[") - filename.count("]")
+        if match.group("duplicate") and imbalance == 1:
+            extra = tokens.get_token(match.start("duplicate"))
+            if not extra or Tag.BRACKET not in extra.possibilities:
+                return
+            extra.remove_possibility(Tag.BRACKET)
+            tokens.remove_token(extra)
+        elif match.group("reversed") and imbalance == 2:
+            closing = tokens.get_token(match.start("reversed"))
+            if not closing or Tag.BRACKET not in closing.possibilities:
+                return
+            closing.content = constant.BRACKET_PAIRS[closing.content]
+        else:
+            return
+        parser.delimiter_profile = analyze_delimiters(tokens)
 
 
 class BracketContentPossibilityRule(PossibilityRule):
@@ -10,28 +44,7 @@ class BracketContentPossibilityRule(PossibilityRule):
 
     @classmethod
     def apply(cls, parser: AbstractParser):
-        tokens = parser.tokens
-        token_list = list(tokens)
-
-        bracket_groups = []
-        i = 0
-        while i < len(token_list):
-            token = token_list[i]
-            if Tag.BRACKET in token.possibilities and token.content in constant.OPEN_BRACKETS:
-                inside = []
-                close_idx = None
-                expected_close = constant.BRACKET_PAIRS.get(token.content)
-                for j in range(i + 1, len(token_list)):
-                    t = token_list[j]
-                    if Tag.BRACKET in t.possibilities and t.content == expected_close:
-                        close_idx = j
-                        break
-                    inside.append(t)
-                if close_idx is not None:
-                    bracket_groups.append((i, inside, close_idx))
-                    i = close_idx + 1
-                    continue
-            i += 1
+        bracket_groups = parser.delimiter_profile.labeled_brackets(parser.tokens.tokens)
 
         for group_idx, (open_pos, inside_tokens, close_pos) in enumerate(bracket_groups):
             if not inside_tokens:
