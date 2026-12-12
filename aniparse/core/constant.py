@@ -74,11 +74,11 @@ BASE_METADATA_INDICATORS = frozenset({
 COMMON_RESOLUTIONS = frozenset({360, 480, 576, 720, 1080, 1440, 2160, 4320})
 
 # Known media file extensions
-FILE_EXTENSIONS = frozenset({
+SUBTITLE_EXTENSIONS = frozenset({"ass", "srt", "ssa", "sub", "sup", "idx", "vtt", "ttml"})
+FILE_EXTENSIONS = SUBTITLE_EXTENSIONS | frozenset({
     "3gp", "avi", "divx", "flv", "m2ts", "m4v", "mkv", "mov", "mp4", "mpg",
     "mpeg", "ogm", "ogv", "rmvb", "ts", "webm", "wmv",
     "aac", "ac3", "dts", "flac", "mp3", "ogg", "wav", "wma",
-    "ass", "srt", "ssa", "sub", "sup", "idx",
     "7z", "rar", "zip", "gz",
 })
 

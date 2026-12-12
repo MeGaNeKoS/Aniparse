@@ -18,6 +18,7 @@ from aniparse.core.token import Token, Tokens
 from aniparse.core.token_tags import Tag
 from aniparse.core.tokenizer import Tokenizer
 from aniparse.rule.possibilities.known_title import attached_sequence_prefix
+from aniparse.rule.possibilities.subtitle_suffix_rule import SubtitleSuffixRule
 from aniparse.rule.possibilities.title_rule import TitlePossibilityRule
 from aniparse.wordlist import WordListManager
 
@@ -53,6 +54,9 @@ class BaseParser(AbstractParser):
         else:
             self.score: Score = score
 
+        self._exact_suffix_start = None
+        if SubtitleSuffixRule in self.possibilities:
+            self._exact_suffix_start = SubtitleSuffixRule.separate(self)
         self.delimiter_profile = analyze_delimiters(self.tokens)
         self.processed_entries = set()
 
@@ -115,6 +119,8 @@ class ParserProcessor(BaseParser):
         for index, token in enumerate(self.tokens):
             if use_titles and not token.bracket_group and len(token.content) > 1:
                 token = self._split_title_marker(index, token)
+            if token is self._exact_suffix_start:
+                fuzzy = False
             for entry in lookup(token.content, fuzzy=fuzzy, threshold=threshold):
                 self.process_entry(token.content, [token], entry)
 

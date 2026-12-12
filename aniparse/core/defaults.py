@@ -42,17 +42,17 @@ def build_default_score() -> Score:
     )
     from aniparse.rule.scoring.video_term_score_rule import VideoTermScoreRule
 
-    score = Score()
-    score.add_rule(Tag.FILE_CHECKSUM, FileChecksumScoreRule)
-    score.add_rule(Tag.VIDEO_TERM, VideoTermScoreRule)
-    score.add_rule(Tag.AUDIO_TERM, AudioTermScoreRule)
-    score.add_rule(Tag.FILE_INDEX, FileIndexRule)
-    score.add_rule(Tag.SEQUENCE_NUMBER, EpisodeNumberScore)
-    score.add_rule(Tag.VIDEO_RESOLUTION, VideoResolutionScoreRule)
-    score.add_rule(Tag.YEAR, SeriesYearScore)
-    score.add_rule(Tag.RELEASE_GROUP, PositionalScoreRule)
-    score.add_rule(Tag.LANGUAGE, ContextualScoreRule)
-    return score
+    return Score((
+        FileChecksumScoreRule,
+        VideoTermScoreRule,
+        AudioTermScoreRule,
+        FileIndexRule,
+        EpisodeNumberScore,
+        VideoResolutionScoreRule,
+        SeriesYearScore,
+        PositionalScoreRule,
+        ContextualScoreRule,
+    ))
 
 
 def build_default_possibilities() -> Possibilities:
@@ -75,6 +75,7 @@ def build_default_possibilities() -> Possibilities:
     from aniparse.rule.possibilities.release_group_rule import (
         ReleaseGroupPossibilityRule,
     )
+    from aniparse.rule.possibilities.subtitle_suffix_rule import SubtitleSuffixRule
     from aniparse.rule.possibilities.title_rule import TitlePossibilityRule
     from aniparse.rule.possibilities.year_rule import YearPossibilityRule
     from aniparse.rule.possibilities.zone_assignment_rule import (
@@ -94,4 +95,5 @@ def build_default_possibilities() -> Possibilities:
     possibilities.add_rule(ContextDependentExpansionPossibilityRule)
     possibilities.add_rule(ReleaseGroupPossibilityRule)
     possibilities.add_rule(TitlePossibilityRule)
+    possibilities.add_rule(SubtitleSuffixRule)
     return possibilities

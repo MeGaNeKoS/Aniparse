@@ -23,15 +23,19 @@ class ScoreRule(ABC):
 
 
 class Score:
-    def __init__(self):
+    def __init__(self, default_rules: tuple[type[ScoreRule], ...] = ()):
         self.descriptor: dict[Tag, list[Type[ScoreRule]]] = {}
+        self._default_rules = frozenset(default_rules)
+        for rule in default_rules:
+            self.add_rule(rule.descriptorType.group, rule)
 
     def add_rule(self, descriptor: Tag, rule: Type[ScoreRule]):
         self.descriptor.setdefault(descriptor, []).append(rule)
 
     def calculate(self, possibility: Tag, token: Token, tokens: Tokens):
         for rule in self.descriptor.get(possibility, []):
-            rule.apply(token, tokens)
+            context = tokens.context_for(token) if rule in self._default_rules else tokens
+            rule.apply(token, context)
 
 
 class MetadataScoreRule(ScoreRule):

@@ -135,6 +135,8 @@ class Tokens:
         self.tokens: List[Token] = []
         self.lookup_category: dict[Tag, list] = {}
         self.lookup_possibilities: dict[Tag, list] = {}
+        self._contexts: dict[Token, Tokens] = {}
+        self._suffix: tuple[Token, ...] = ()
 
     def __iter__(self) -> Iterator[Token]:
         return iter(self.tokens)
@@ -143,6 +145,24 @@ class Tokens:
         self.tokens.append(token)
         self.lookup_category.setdefault(token.category, []).append(token)
         token.add_observer(self)
+
+    def separate_suffix(self, start: int) -> None:
+        self._suffix = tuple(self.tokens[start:])
+        del self.tokens[start:]
+
+    def restore_suffix(self) -> None:
+        if not self._suffix:
+            return
+        for section in (self.tokens, self._suffix):
+            context = Tokens()
+            for token in section:
+                context.add_token(token)
+                self._contexts[token] = context
+        self.tokens.extend(self._suffix)
+        self._suffix = ()
+
+    def context_for(self, token: Token) -> Tokens:
+        return self._contexts.get(token, self)
 
     @staticmethod
     def find_in_tokens(

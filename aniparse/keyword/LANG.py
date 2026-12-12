@@ -4,7 +4,7 @@ from aniparse.abstraction.keyword_base import ElementEntry
 LANGUAGE_EQUIVALENTS = {
     **dict.fromkeys(('简体中文', '簡體中文', '简中', '簡中'), ('chs', 'sc')),
     **dict.fromkeys(('繁体中文', '繁體中文', '繁中'), ('cht', 'tc')),
-    **dict.fromkeys(('日本語', '日语', '日語'), ('jpn', 'japanese', 'jp')),
+    **dict.fromkeys(('日本語', '日语', '日語'), ('jpn', 'japanese', 'jp', 'ja', 'ja-jp')),
     **dict.fromkeys(('国语', '國語', '国语版', '國語版'), ('mandarin',)),
     **dict.fromkeys(('粤语', '粵語'), ('cantonese',)),
     **dict.fromkeys(('中文配', '中文配音', '中配版', '中配'), ('chinese', 'chi', 'zh')),

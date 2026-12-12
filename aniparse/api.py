@@ -9,7 +9,7 @@ from aniparse.abstraction.keyword_base import ElementEntry, WordListProvider
 from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.defaults import Rule, build_rules, validate_rule
-from aniparse.core.filename import split_media_extension
+from aniparse.core.filename import split_media_extension, subtitle_fields
 from aniparse.core.parser import Parser
 from aniparse.core.token_tags import Tag
 from aniparse.wordlist import InMemoryWordListProvider, WordListManager
@@ -21,11 +21,14 @@ def _is_metadata_group(text: str, words: WordListManager) -> bool:
     return any(entry.categories & constant.BASE_METADATA_LABELS for entry in words.find(text.strip()))
 
 
-def _split_on_pipe(filename: str, words: WordListManager) -> list[str]:
+def _split_on_pipe(filename: str, words: WordListManager, use_default_rules: bool) -> list[str]:
     if constant.PIPE not in filename:
         return [filename.strip()]
 
     stem, extension = split_media_extension(filename)
+    if use_default_rules and extension[1:].lower() in constant.SUBTITLE_EXTENSIONS:
+        start = min(subtitle_fields(stem, words), default=len(stem))
+        stem, extension = stem[:start], stem[start:] + extension
     stack = []
     groups = {}
     for index, char in enumerate(stem):
@@ -182,7 +185,7 @@ class Aniparse:
         if not filename:
             return None
 
-        primary, *alternatives = _split_on_pipe(filename, self._wlm)
+        primary, *alternatives = _split_on_pipe(filename, self._wlm, self._use_default_rules)
         result = self._parse_segment(primary, debug=debug)
         if result is None:
             return None
