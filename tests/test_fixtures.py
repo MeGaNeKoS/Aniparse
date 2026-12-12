@@ -11,6 +11,7 @@ from tests.fixtures.release_info import release_info
 from tests.fixtures.video_audio import video_audio
 from tests.fixtures.complex import complex_cases as complex_fixtures
 from tests.fixtures.folder_context import folder_context
+from tests.fixtures.filename import media_filenames, pipe_filenames
 from tests.conftest import run_fixture
 
 
@@ -66,4 +67,9 @@ def test_complex(fixture):
 
 @pytest.mark.parametrize("fixture", folder_context, ids=lambda f: f.path[:60])
 def test_folder_context(fixture):
+    run_fixture(fixture)
+
+
+@pytest.mark.parametrize("fixture", media_filenames + pipe_filenames, ids=lambda f: f.file_name[:60])
+def test_filename(fixture):
     run_fixture(fixture)

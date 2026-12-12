@@ -16,6 +16,7 @@ class Fixture:
     metadata: Metadata
     custom_keywords: Optional[List[ElementEntry]] = field(default=None)
     path: Optional[str] = field(default=None)
+    strict: bool = False
 
     @property
     def file_name(self):
@@ -36,12 +37,17 @@ def _normalize(value):
     return value
 
 
-def compare_dicts(expected, actual, path=""):
+def compare_dicts(expected, actual, path="", strict=False):
     """Compare expected fixture dict against actual parse output.
-    Only checks keys present in expected (fixture is ground truth).
+    Strict fixtures also reject unexpected metadata.
     Returns list of (path, expected, actual) mismatches.
     """
     mismatches = []
+    if strict:
+        for key in actual.keys() - expected.keys():
+            if not path and key in {"_confidence", "_debug"}:
+                continue
+            mismatches.append((f"{path}.{key}" if path else key, None, actual[key]))
     for key, exp_val in expected.items():
         act_val = actual.get(key)
         full_path = f"{path}.{key}" if path else key
@@ -59,13 +65,13 @@ def compare_dicts(expected, actual, path=""):
         if isinstance(exp_norm, list) and isinstance(act_norm, list):
             for i, (e, a) in enumerate(zip(exp_norm, act_norm)):
                 if isinstance(e, dict) and isinstance(a, dict):
-                    mismatches.extend(compare_dicts(e, a, f"{full_path}[{i}]"))
+                    mismatches.extend(compare_dicts(e, a, f"{full_path}[{i}]", strict))
                 elif e != a:
                     mismatches.append((f"{full_path}[{i}]", e, a))
             if len(exp_norm) != len(act_norm):
                 mismatches.append((f"{full_path}.length", len(exp_norm), len(act_norm)))
         elif isinstance(exp_norm, dict) and isinstance(act_norm, dict):
-            mismatches.extend(compare_dicts(exp_norm, act_norm, full_path))
+            mismatches.extend(compare_dicts(exp_norm, act_norm, full_path, strict))
         elif exp_norm != act_norm:
             mismatches.append((full_path, exp_norm, act_norm))
 
@@ -103,11 +109,13 @@ def run_fixture(fixture):
     if path:
         parse_kwargs["path"] = path
 
-    actual = aniparse.parse(file_name, **parse_kwargs)
+    else:
+        parse_kwargs["filename"] = file_name
+    actual = aniparse.parse(**parse_kwargs)
 
     assert actual is not None, f"parse() returned None for: {file_name}"
 
-    mismatches = compare_dicts(expected, actual)
+    mismatches = compare_dicts(expected, actual, strict=isinstance(fixture, Fixture) and fixture.strict)
     if mismatches:
         msg_lines = [f"Mismatches for: {file_name}"]
         for path, exp, act in mismatches:

@@ -1,12 +1,12 @@
 """Assemble resolved tokens into a Metadata output object."""
 from __future__ import annotations
 
-import os
 import re
 from typing import Optional
 
 from aniparse.config import ParserConfig
 from aniparse.core import constant
+from aniparse.core.filename import split_media_extension
 from aniparse.rule.possibilities.number_rule import get_number_from_ordinal
 from aniparse.core.token import Tokens, Token
 from aniparse.core.token_tags import Tag
@@ -440,11 +440,8 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     if video_resolution_dicts:
         video_res_list = [VideoResolution(**d) for d in video_resolution_dicts]
 
-    from aniparse.core.constant import FILE_EXTENSIONS
-    name, ext = os.path.splitext(filename)
-    ext_val = ext.lstrip(constant.DOT).lower() if ext else ""
-    if ext_val not in FILE_EXTENSIONS:
-        ext_val = ""
+    _, ext = split_media_extension(filename)
+    ext_val = ext[1:].lower()
 
     # Filter file extension from release_group
     if ext_val and release_group:

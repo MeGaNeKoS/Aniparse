@@ -11,6 +11,7 @@ from aniparse.abstraction.keyword_base import ElementEntry
 from aniparse.abstraction.parser_base import AbstractParser, Possibilities
 from aniparse.abstraction.score_base import Score
 from aniparse.core.compose import compose
+from aniparse.core.filename import split_media_extension
 from aniparse.core.resolve import resolve, calculate_confidence
 from aniparse.core.rhythm import analyze_delimiters
 from aniparse.core.token import Tokens, Token
@@ -32,7 +33,8 @@ class BaseParser(AbstractParser):
                  possibilities: Possibilities = None,
                  score: Score = None,
                  config: ParserConfig = None):
-        self.tokens: Tokens = Tokenizer(filename, word_list_manager).tokenize()
+        stem, _ = split_media_extension(filename)
+        self.tokens: Tokens = Tokenizer(stem, word_list_manager).tokenize()
         self._filename = filename
         self.word_list_manager = word_list_manager
         self.config = config or ParserConfig()

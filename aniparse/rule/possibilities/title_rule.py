@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from aniparse.core import constant
+from aniparse.core.filename import split_media_extension
 from aniparse.core.constant import BASE_METADATA_LABELS
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
@@ -24,7 +25,8 @@ class TitlePossibilityRule(PossibilityRule):
     def apply(cls, parser: AbstractParser):
         tokens = parser.tokens
 
-        extension_token = cls._find_extension_token(tokens)
+        _, extension = split_media_extension(parser.filename)
+        extension_token = None if extension else cls._find_extension_token(tokens)
 
         bracket_depth = 0
         title_candidates = []

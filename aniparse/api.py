@@ -1,7 +1,7 @@
 """Public API: Aniparse class (configurable) and parse() convenience wrapper."""
 from __future__ import annotations
 
-import os
+import ntpath
 import re
 
 from aniparse import keyword
@@ -10,26 +10,60 @@ from aniparse.core import constant
 from aniparse.core.constant import DEFAULT_PROVIDER_NAME
 from aniparse.core.defaults import build_default_score, build_default_possibilities
 from aniparse.core.parser import Parser
+from aniparse.core.filename import split_media_extension
 from aniparse.wordlist import InMemoryWordListProvider, WordListManager
 
 
-def _split_on_pipe(filename: str) -> list[str]:
-    """Split filename on | but not when inside brackets/parens."""
+def _is_metadata_group(text: str, words: WordListManager) -> bool:
+    if set(text.lower().split()) & constant.BASE_METADATA_INDICATORS:
+        return True
+    return any(entry.categories & constant.BASE_METADATA_LABELS for entry in words.find(text.strip()))
+
+
+def _split_on_pipe(filename: str, words: WordListManager) -> list[str]:
+    if constant.PIPE not in filename:
+        return [filename.strip()]
+
+    stem, extension = split_media_extension(filename)
+    stack = []
+    groups = {}
+    for index, char in enumerate(stem):
+        if char in constant.OPEN_BRACKETS:
+            stack.append(index)
+        elif stack and constant.BRACKET_PAIRS[stem[stack[-1]]] == char:
+            groups[stack.pop()] = index
+
     segments = []
-    current = []
-    depth = 0
-    for ch in filename:
-        if ch in constant.OPEN_BRACKETS:
-            depth += 1
-        elif ch in constant.CLOSE_BRACKETS:
-            depth = max(0, depth - 1)
-        if ch == constant.PIPE and depth == 0:
-            segments.append(''.join(current).strip())
-            current = []
+    primary = []
+    alternatives = []
+    index = 0
+    while index < len(stem):
+        char = stem[index]
+        if char == constant.PIPE:
+            segments.append("".join(primary).strip())
+            primary = []
+            index += 1
+            continue
+        if index not in groups:
+            primary.append(char)
+            index += 1
+            continue
+        end = groups[index]
+        group = stem[index:end + 1]
+        parts = group[1:-1].split(constant.PIPE)
+        if (len(parts) > 1 and char in constant.OPEN_PARENS
+                and primary and not _is_metadata_group(parts[0], words)):
+            alternatives.extend(parts)
+            if end + 1 < len(stem) and stem[end + 1].isspace():
+                index = end + 2
+                continue
         else:
-            current.append(ch)
-    segments.append(''.join(current).strip())
-    return segments
+            primary.append(group.replace(constant.PIPE, " "))
+        index = end + 1
+
+    segments.append("".join(primary).strip())
+    segments[0] += extension
+    return segments + alternatives
 
 
 def _build_default_wordlist() -> WordListManager:
@@ -126,7 +160,7 @@ class Aniparse:
         self._wlm = wordlist_provider or _build_default_wordlist()
         self._config = config or ParserConfig()
 
-    def parse(self, filename: str, *, folder: str = None, path: str = None,
+    def parse(self, filename: str = "", *, folder: str = None, path: str = None,
               debug: bool = False) -> dict | None:
         """Parse an anime filename and return structured metadata.
 
@@ -139,33 +173,16 @@ class Aniparse:
         Returns:
             Metadata dict matching the output.ts schema, or None if empty.
         """
-        if path and not folder:
-            folder = os.path.dirname(path)
-            filename = os.path.basename(path) if not filename else filename
+        if path:
+            directory, basename = ntpath.split(path)
+            folder = folder or directory
+            filename = filename or basename
+        if not filename:
+            return None
 
         score = build_default_score()
         possibilities = build_default_possibilities()
-
-        # Split on | for alternative titles
-        segments = [s.strip() for s in filename.split(constant.PIPE)]
-        primary = segments[0]
-        alternatives = segments[1:] if len(segments) > 1 else []
-
-        # Strip trailing unclosed parenthesis from primary when it resulted from
-        # splitting on | inside parens (e.g., "(TRIGUN STARGAZE | Season 2 | S2)")
-        _open_paren = constant.OPEN_PARENS[0]  # ASCII '('
-        _close_paren = constant.BRACKET_PAIRS[_open_paren]
-        if alternatives and primary.count(_open_paren) > primary.count(_close_paren):
-            last_open = primary.rfind(_open_paren)
-            trailing = primary[last_open + 1:].strip()
-            # Only strip if the trailing content looks like a title (no common metadata keywords)
-            trailing_words = set(trailing.lower().split())
-            if trailing and not (trailing_words & constant.BASE_METADATA_INDICATORS):
-                primary = primary[:last_open].strip()
-                alternatives.insert(0, trailing)
-        # Clean alternatives: strip unmatched closing brackets
-        _close_chars = ''.join(constant.CLOSE_BRACKETS)
-        alternatives = [a.rstrip(_close_chars).strip() for a in alternatives]
+        primary, *alternatives = _split_on_pipe(filename, self._wlm)
 
         parser = Parser(
             filename=primary,
@@ -200,7 +217,10 @@ class Aniparse:
                     if "title" in alt_series:
                         alt_entry["title"] = alt_series["title"]
                     if alt_entry:
-                        result.setdefault("series", []).append(alt_entry)
+                        series = result.setdefault("series", [])
+                        if series and "episode" in alt_series:
+                            series[0].setdefault("episode", alt_series["episode"])
+                        series.append(alt_entry)
 
         if folder:
             _merge_folder_context(result, folder, self._wlm, self._config)
@@ -212,7 +232,7 @@ class Aniparse:
 _default: Aniparse | None = None
 
 
-def parse(filename: str, *, folder: str = None, path: str = None,
+def parse(filename: str = "", *, folder: str = None, path: str = None,
           wordlist_provider: WordListManager = None,
           debug: bool = False) -> dict | None:
     """Convenience wrapper using a default Aniparse instance.
