@@ -302,7 +302,7 @@ class TitlePossibilityRule(PossibilityRule):
                 if title_candidates and cls._context_delim_after(token, tokens):
                     # Check what follows the context delimiter
                     after_delim = cls._first_after_context_delim(token, tokens)
-                    if after_delim and not (Tag.SEQUENCE_NUMBER in after_delim.possibilities):
+                    if after_delim and Tag.SEQUENCE_NUMBER not in after_delim.possibilities:
                         title_candidates.append(token)
                         continue
                 # TYPE without text after = metadata boundary
@@ -596,7 +596,6 @@ class TitlePossibilityRule(PossibilityRule):
         # If the last SEQUENCE_NUMBER is embedded in text (UNKNOWN on both sides),
         # step back to the previous SEQUENCE_NUMBER as anchor
         if anchor_idx >= 0:
-            anchor_tok = token_list[anchor_idx]
             has_unknown_before = False
             has_unknown_after = False
             for j in range(anchor_idx - 1, -1, -1):
@@ -878,7 +877,6 @@ class TitlePossibilityRule(PossibilityRule):
             return False
         return not prev.possibilities
 
-    @classmethod
     @classmethod
     def _followed_by_structural_break(cls, token, tokens):
         """Check if a context delimiter, bracket, or end-of-tokens follows this token."""
