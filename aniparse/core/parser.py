@@ -7,7 +7,7 @@ from typing import List
 
 from aniparse.config import ParserConfig
 from aniparse.wordlist import WordListManager
-from aniparse.abstraction.keyword_base import ElementEntry
+from aniparse.abstraction.keyword_base import ElementEntry, WordListProvider
 from aniparse.abstraction.parser_base import AbstractParser, Possibilities
 from aniparse.abstraction.score_base import Score
 from aniparse.core.compose import compose
@@ -32,11 +32,13 @@ class BaseParser(AbstractParser):
                  word_list_manager: WordListManager,
                  possibilities: Possibilities = None,
                  score: Score = None,
-                 config: ParserConfig = None):
+                 config: ParserConfig = None, *,
+                 title_provider: WordListProvider | None = None):
         stem, _ = split_media_extension(filename)
         self.tokens: Tokens = Tokenizer(stem, word_list_manager).tokenize()
         self._filename = filename
         self.word_list_manager = word_list_manager
+        self.title_provider = title_provider
         self.config = config or ParserConfig()
 
         self.possibilities = possibilities or Possibilities()

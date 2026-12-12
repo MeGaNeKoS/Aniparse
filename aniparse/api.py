@@ -3,14 +3,15 @@ from __future__ import annotations
 
 import ntpath
 import re
+from typing import Callable, Iterable
 
-from aniparse import keyword
+from aniparse.abstraction.keyword_base import ElementEntry, WordListProvider
 from aniparse.config import ParserConfig
 from aniparse.core import constant
-from aniparse.core.constant import DEFAULT_PROVIDER_NAME
-from aniparse.core.defaults import build_default_score, build_default_possibilities
-from aniparse.core.parser import Parser
+from aniparse.core.defaults import Rule, build_rules, validate_rule
 from aniparse.core.filename import split_media_extension
+from aniparse.core.parser import Parser
+from aniparse.core.token_tags import Tag
 from aniparse.wordlist import InMemoryWordListProvider, WordListManager
 
 
@@ -66,28 +67,22 @@ def _split_on_pipe(filename: str, words: WordListManager) -> list[str]:
     return segments + alternatives
 
 
-def _build_default_wordlist() -> WordListManager:
+_build_default_wordlist = WordListManager.with_defaults
+
+
+def _title_provider(titles: Iterable[str] | WordListProvider | None) -> WordListProvider | None:
+    if titles is None or isinstance(titles, WordListProvider):
+        return titles
+    if isinstance(titles, (str, bytes)):
+        raise TypeError("Pass titles as a collection of strings, such as ['Beyblade X']")
     provider = InMemoryWordListProvider()
-    manager = WordListManager()
-    manager.add_provider(DEFAULT_PROVIDER_NAME, provider)
-    for word in keyword.DEFAULT_KEYWORD:
-        provider.add_word(word)
-    return manager
-
-
-def _parse_folder_segment(segment: str, wlm, config) -> dict | None:
-    """Parse a single folder segment and return its result dict."""
-    segment = segment.strip()
-    if not segment:
-        return None
-    parser = Parser(
-        filename=segment,
-        word_list_manager=wlm,
-        possibilities=build_default_possibilities(),
-        score=build_default_score(),
-        config=config,
-    )
-    return parser.parse(debug=False)
+    for title in titles:
+        if not isinstance(title, str):
+            raise TypeError("Each series title must be a string")
+        if not title.strip():
+            raise ValueError("Series titles cannot be blank")
+        provider.add_word(ElementEntry(title.strip(), {Tag.SERIES_TITLE}))
+    return provider
 
 
 def _reinterpret_folder_result(result: dict) -> dict:
@@ -105,7 +100,7 @@ def _reinterpret_folder_result(result: dict) -> dict:
     return result
 
 
-def _merge_folder_context(result: dict, folder: str, wlm, config):
+def _merge_folder_context(result: dict, folder: str, parse_segment: Callable[[str], dict | None]):
     """Parse folder segments and gap-fill into the filename result."""
     segments = re.split(r'[/\\]', folder)
     segments = [s for s in segments if s.strip()]
@@ -118,7 +113,7 @@ def _merge_folder_context(result: dict, folder: str, wlm, config):
     _SERIES_FIELDS = ("title", "season", "year", "type")
 
     for seg in segments:
-        seg_result = _parse_folder_segment(seg, wlm, config)
+        seg_result = parse_segment(seg.strip())
         if not seg_result:
             continue
         seg_result = _reinterpret_folder_result(seg_result)
@@ -142,36 +137,43 @@ def _merge_folder_context(result: dict, folder: str, wlm, config):
 
 
 class Aniparse:
-    """Configurable anime filename parser.
+    """Parse filenames using a reusable title library, keyword manager and rules.
 
-    Example::
-
-        # Custom instance
-        parser = Aniparse(wordlist_provider=my_wlm)
-        result = parser.parse("[Group] Title - 01 [1080p].mkv")
-
-        # Or just use the module-level convenience function
-        import aniparse
-        result = aniparse.parse("[Group] Title - 01 [1080p].mkv")
+    Pass titles as an iterable of names or a WordListProvider. Pass rule classes
+    to extend the default rules, or set use_default_rules=False to replace them.
     """
 
-    def __init__(self, wordlist_provider: WordListManager = None,
-                 config: ParserConfig = None):
-        self._wlm = wordlist_provider or _build_default_wordlist()
+    def __init__(self, wordlist_provider: WordListManager | None = None,
+                 config: ParserConfig | None = None, *,
+                 titles: Iterable[str] | WordListProvider | None = None,
+                 rules: Iterable[Rule] = (),
+                 use_default_rules: bool = True):
+        self._wlm = wordlist_provider if wordlist_provider is not None else WordListManager.with_defaults()
         self._config = config or ParserConfig()
+        self._titles = _title_provider(titles)
+        self._rules = tuple(rules)
+        for rule in self._rules:
+            validate_rule(rule)
+        self._use_default_rules = use_default_rules
 
-    def parse(self, filename: str = "", *, folder: str = None, path: str = None,
+    def _parse_segment(self, filename: str, debug: bool = False) -> dict | None:
+        possibilities, score = build_rules(self._rules, self._use_default_rules)
+        parser = Parser(
+            filename=filename,
+            word_list_manager=self._wlm,
+            possibilities=possibilities,
+            score=score,
+            config=self._config,
+            title_provider=self._titles,
+        )
+        return parser.parse(debug=debug)
+
+    def parse(self, filename: str = "", *, folder: str | None = None, path: str | None = None,
               debug: bool = False) -> dict | None:
-        """Parse an anime filename and return structured metadata.
+        """Return metadata for a filename or path, or None for empty input.
 
-        Args:
-            filename: The filename to parse.
-            folder: Optional folder name for context.
-            path: If provided, splits into folder + filename automatically.
-            debug: If True, include token scoring breakdown in output.
-
-        Returns:
-            Metadata dict matching the output.ts schema, or None if empty.
+        Explicit filename and folder arguments take precedence over path components.
+        Folder context fills missing series fields. Set debug=True for token scores.
         """
         if path:
             directory, basename = ntpath.split(path)
@@ -180,19 +182,8 @@ class Aniparse:
         if not filename:
             return None
 
-        score = build_default_score()
-        possibilities = build_default_possibilities()
         primary, *alternatives = _split_on_pipe(filename, self._wlm)
-
-        parser = Parser(
-            filename=primary,
-            word_list_manager=self._wlm,
-            possibilities=possibilities,
-            score=score,
-            config=self._config,
-        )
-
-        result = parser.parse(debug=debug)
+        result = self._parse_segment(primary, debug=debug)
         if result is None:
             return None
 
@@ -203,14 +194,7 @@ class Aniparse:
                 alt = alt.strip()
                 if not alt:
                     continue
-                alt_parser = Parser(
-                    filename=alt,
-                    word_list_manager=self._wlm,
-                    possibilities=build_default_possibilities(),
-                    score=build_default_score(),
-                    config=self._config,
-                )
-                alt_result = alt_parser.parse(debug=False)
+                alt_result = self._parse_segment(alt)
                 if alt_result and alt_result.get("series"):
                     alt_series = alt_result["series"][0]
                     alt_entry = {}
@@ -223,7 +207,7 @@ class Aniparse:
                         series.append(alt_entry)
 
         if folder:
-            _merge_folder_context(result, folder, self._wlm, self._config)
+            _merge_folder_context(result, folder, self._parse_segment)
 
         return result
 
@@ -232,27 +216,21 @@ class Aniparse:
 _default: Aniparse | None = None
 
 
-def parse(filename: str = "", *, folder: str = None, path: str = None,
-          wordlist_provider: WordListManager = None,
-          debug: bool = False) -> dict | None:
-    """Convenience wrapper using a default Aniparse instance.
+def parse(filename: str = "", *, folder: str | None = None, path: str | None = None,
+          wordlist_provider: WordListManager | None = None, debug: bool = False,
+          config: ParserConfig | None = None,
+          titles: Iterable[str] | WordListProvider | None = None,
+          rules: Iterable[Rule] = (), use_default_rules: bool = True) -> dict | None:
+    """Parse a filename or path with the same settings accepted by Aniparse.
 
-    Args:
-        filename: The filename to parse.
-        folder: Optional folder name for context.
-        path: If provided, splits into folder + filename automatically.
-        wordlist_provider: Custom WordListManager. Uses default if None.
-        debug: If True, include token scoring breakdown in output.
-
-    Returns:
-        Metadata dict matching the output.ts schema, or None if empty.
+    Reuse an Aniparse instance to index a title collection once for many files.
     """
-    if wordlist_provider:
-        return Aniparse(wordlist_provider=wordlist_provider).parse(
-            filename, folder=folder, path=path, debug=debug
-        )
-
     global _default
-    if _default is None:
-        _default = Aniparse()
-    return _default.parse(filename, folder=folder, path=path, debug=debug)
+    if wordlist_provider is not None or config is not None or titles is not None or rules or not use_default_rules:
+        parser = Aniparse(wordlist_provider, config, titles=titles, rules=rules,
+                          use_default_rules=use_default_rules)
+    else:
+        if _default is None:
+            _default = Aniparse()
+        parser = _default
+    return parser.parse(filename, folder=folder, path=path, debug=debug)

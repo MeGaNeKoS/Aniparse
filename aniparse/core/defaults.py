@@ -1,7 +1,33 @@
 """Default configuration: score rules, possibility rules."""
-from aniparse.abstraction.parser_base import Possibilities
-from aniparse.abstraction.score_base import Score
+from __future__ import annotations
+
+from inspect import isabstract
+from typing import Iterable, Type, Union
+
+from aniparse.abstraction.parser_base import Possibilities, PossibilityRule
+from aniparse.abstraction.score_base import Score, ScoreRule
 from aniparse.core.token_tags import Tag
+
+
+Rule = Union[Type[PossibilityRule], Type[ScoreRule]]
+
+
+def validate_rule(rule: Rule) -> None:
+    if not isinstance(rule, type) or not issubclass(rule, (PossibilityRule, ScoreRule)) or isabstract(rule):
+        raise TypeError("Pass concrete PossibilityRule or ScoreRule classes in rules")
+    if issubclass(rule, ScoreRule) and rule.descriptorType == Tag.UNKNOWN:
+        raise ValueError(f"{rule.__name__} must define descriptorType")
+
+
+def build_rules(rules: Iterable[Rule], use_default_rules: bool) -> tuple[Possibilities, Score]:
+    possibilities = build_default_possibilities() if use_default_rules else Possibilities()
+    score = build_default_score() if use_default_rules else Score()
+    for rule in rules:
+        if issubclass(rule, PossibilityRule):
+            possibilities.add_rule(rule)
+        else:
+            score.add_rule(rule.descriptorType.group, rule)
+    return possibilities, score
 
 
 def build_default_score() -> Score:

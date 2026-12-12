@@ -26,6 +26,21 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
                 return False
         return True
 
+    @staticmethod
+    def _episode_title_after_version(tokens, index):
+        separators = (constant.SPACE, constant.DOT, constant.UNDERSCORE)
+        if index < 2 or index + 3 >= len(tokens):
+            return False
+        if tokens[index - 1].content.lower() != "v":
+            return False
+        episode = index - 2
+        while episode >= 0 and tokens[episode].content in separators:
+            episode -= 1
+        return (episode >= 0 and Tag.SEQUENCE_NUMBER in tokens[episode].possibilities
+                and tokens[index + 1].content in separators
+                and tokens[index + 2].content in constant.DASHES
+                and tokens[index + 3].content in separators)
+
     @classmethod
     def _check_trailing_release_group(cls, token_list):
         """Check for trailing unbracketed release group like '-dhd' or '-ank' at end."""
@@ -72,6 +87,8 @@ class ReleaseGroupPossibilityRule(PossibilityRule):
             if not pk or Tag.TITLE in pk:
                 continue
             # Found a metadata token
+            if Tag.RELEASE_VERSION in pk and cls._episode_title_after_version(token_list, k):
+                return
             sequence_like = {Tag.SEQUENCE_NUMBER, Tag.FILE_INDEX, Tag.YEAR}
             if pk <= sequence_like:
                 last_meta_is_pure_sequence = True

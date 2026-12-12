@@ -8,6 +8,7 @@ from aniparse.config import ParserConfig
 from aniparse.core import constant
 from aniparse.core.filename import split_media_extension
 from aniparse.rule.possibilities.number_rule import get_number_from_ordinal
+from aniparse.rule.possibilities.known_title import known_title_text
 from aniparse.core.token import Tokens, Token
 from aniparse.core.token_tags import Tag
 from aniparse.core.rhythm import DelimiterProfile
@@ -322,8 +323,9 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
     # --- Build SeriesInfo ---
     series_info_dict: dict = {}
 
+    matched_title = known_title_text(title_tokens) if title_tokens else None
     if title_tokens:
-        merged_title = _merge_title_tokens(title_tokens, delimiter_profile=delimiter_profile).strip()
+        merged_title = matched_title or _merge_title_tokens(title_tokens, delimiter_profile=delimiter_profile).strip()
         # Append trailing period if glued to last title token and followed by
         # context delimiter (e.g., "yatte mita. - 01"), but not when period is
         # the primary delimiter (dot-separated filenames like "dragon.ball.kai.-.01")
@@ -344,7 +346,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
                     break
         series_info_dict["title"] = merged_title
 
-    if episode_numbers and title_tokens:
+    if episode_numbers and title_tokens and not matched_title:
         episode_numbers, _ = _absorb_glued_episodes_into_title(
             title_tokens, episode_numbers, token_list, series_info_dict, delimiter_profile
         )
@@ -392,7 +394,7 @@ def compose(tokens: Tokens, filename: str, delimiter_profile: DelimiterProfile =
         # Normalize doubled single-quotes to single quotes (e.g., ''word'' → 'word')
         ep_title = ep_title.replace(constant.APOSTROPHE * 2, constant.APOSTROPHE)
         # Append trailing period if glued to last episode title token
-        if episode_title_tokens:
+        if episode_title_tokens and not (delimiter_profile and delimiter_profile.primary == constant.DOT):
             last_ett = episode_title_tokens[-1]
             ett_trailing_idx = last_ett.index + len(last_ett.content)
             for t in token_list:

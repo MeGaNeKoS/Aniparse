@@ -5,6 +5,7 @@ from aniparse.core.filename import split_media_extension
 from aniparse.core.constant import BASE_METADATA_LABELS
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
+from aniparse.rule.possibilities.known_title import match_known_title
 
 class TitlePossibilityRule(PossibilityRule):
     """Identify title tokens from consecutive UNKNOWN tokens outside brackets."""
@@ -26,7 +27,8 @@ class TitlePossibilityRule(PossibilityRule):
         tokens = parser.tokens
 
         _, extension = split_media_extension(parser.filename)
-        extension_token = None if extension else cls._find_extension_token(tokens)
+        dot_separated = parser.delimiter_profile.primary == constant.DOT and parser.delimiter_profile.counts[constant.DOT] > 1
+        extension_token = None if extension or dot_separated else cls._find_extension_token(tokens)
 
         bracket_depth = 0
         title_candidates = []
@@ -344,7 +346,7 @@ class TitlePossibilityRule(PossibilityRule):
         while title_candidates and Tag.CONTEXT_DELIMITER in title_candidates[0].possibilities:
             title_candidates.pop(0)
 
-        # Apply TITLE possibility
+        title_candidates = match_known_title(parser, title_candidates)
         for token in title_candidates:
             if not token.possibilities:
                 token.add_possibility(Tag.SERIES_TITLE, base_score=1.0)
@@ -604,7 +606,9 @@ class TitlePossibilityRule(PossibilityRule):
                 t = token_list[j]
                 if Tag.DELIMITER in t.possibilities or Tag.CONTEXT_DELIMITER in t.possibilities:
                     continue
-                if not t.possibilities or Tag.TITLE in t.possibilities:
+                title = t.possibilities.get(Tag.TITLE)
+                if not t.possibilities or (title and not title.element
+                                           and title.score >= t.get_score(Tag.SEQUENCE_NUMBER)):
                     has_unknown_before = True
                 break
             for j in range(anchor_idx + 1, len(token_list)):
@@ -734,7 +738,7 @@ class TitlePossibilityRule(PossibilityRule):
         # (unless anchor was backed up, meaning these are between season and episode)
         if not anchor_backed_up:
             for token in ep_title_candidates:
-                if Tag.TITLE in token.possibilities:
+                if token.get_score(Tag.TITLE) > 0:
                     return
 
         for ti, token in enumerate(ep_title_candidates):

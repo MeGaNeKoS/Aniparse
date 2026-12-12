@@ -1,6 +1,18 @@
-from aniparse.output_schemas import VideoResolution, SequenceNumber, SequenceIdentifierNumber, SequenceRange, SeriesInfo, Metadata
+from aniparse.abstraction.keyword_base import ElementEntry
+from aniparse.core.token_tags import Tag
+from aniparse.output_schemas import (
+    Metadata,
+    SequenceNumber,
+    SeriesInfo,
+    VideoResolution,
+)
+from tests.conftest import Fixture
 
 episode_titles = [
+    Metadata(
+        file_name="[HnY] Beyblade X 55 - Advance Bey Time Shift v4.mkv",
+        series=[SeriesInfo(title="Beyblade X 55 - Advance Bey Time Shift")],
+    ),
     Metadata(
         file_name="01 - land of visible pain",
         series=[
@@ -458,4 +470,129 @@ episode_titles = [
             )
         ]
     )
+]
+
+
+mob_psycho_titles = [
+    ElementEntry(word="Mob Psycho", categories={Tag.SERIES_TITLE}),
+    ElementEntry(word="Mob Psycho 100", categories={Tag.SERIES_TITLE}),
+]
+
+episode_titles_db = [
+    Fixture(
+        metadata=Metadata(
+            file_name="Beyblade X 55 - Advance Bey Time Shift.mkv",
+            file_extension="mkv",
+            series=[SeriesInfo(
+                title="Beyblade X",
+                episode=[SequenceNumber(number=55, title="Advance Bey Time Shift")],
+            )],
+        ),
+        custom_keywords=[ElementEntry(word="Beyblade X", categories={Tag.SERIES_TITLE})],
+        strict=True,
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Mob Psycho 100.mkv",
+            series=[SeriesInfo(title="Mob Psycho 100")],
+        ),
+        custom_keywords=mob_psycho_titles,
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Mob Psycho 100 - 01 - Arrival.mkv",
+            series=[SeriesInfo(
+                title="Mob Psycho 100",
+                episode=[SequenceNumber(number=1, title="Arrival")],
+            )],
+        ),
+        custom_keywords=mob_psycho_titles,
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Mob Psycho 100 01 - Arrival.mkv",
+            series=[SeriesInfo(
+                title="Mob Psycho 100",
+                episode=[SequenceNumber(number=1, title="Arrival")],
+            )],
+        ),
+        custom_keywords=mob_psycho_titles,
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Mob Psycho 100 [1080p] 07 - Arrival.mkv",
+            series=[SeriesInfo(
+                title="Mob Psycho 100",
+                episode=[SequenceNumber(number=7, title="Arrival")],
+            )],
+        ),
+        custom_keywords=mob_psycho_titles,
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Mob Psycho 100 Extra 55 - Arrival.mkv",
+            series=[SeriesInfo(title="Mob Psycho 100 Extra 55 - Arrival")],
+        ),
+        custom_keywords=mob_psycho_titles,
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Beyblade X 55 - Return of Beyblade X.mkv",
+            series=[SeriesInfo(
+                title="Beyblade X",
+                episode=[SequenceNumber(number=55, title="Return of Beyblade X")],
+            )],
+        ),
+        custom_keywords=[
+            ElementEntry(word="Beyblade", categories={Tag.SERIES_TITLE}),
+            ElementEntry(word="Beyblade X", categories={Tag.SERIES_TITLE}),
+        ],
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Beyblade New X 55 - Advance.mkv",
+            series=[SeriesInfo(title="Beyblade New X 55 - Advance")],
+        ),
+        custom_keywords=[ElementEntry(word="Beyblade X", categories={Tag.SERIES_TITLE})],
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Beyblade X Extra 55 - Advance.mkv",
+            series=[SeriesInfo(title="Beyblade X Extra 55 - Advance")],
+        ),
+        custom_keywords=[ElementEntry(word="Beyblade X", categories={Tag.SERIES_TITLE})],
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="[HnY] Beyblade X 55 - Advance Bey Time Shift v4.mkv",
+            series=[SeriesInfo(
+                title="Beyblade X",
+                episode=[SequenceNumber(number=55, title="Advance Bey Time Shift", release_version="4")],
+            )],
+        ),
+        custom_keywords=[
+            ElementEntry(word="Beyblade", categories={Tag.SERIES_TITLE}),
+            ElementEntry(word="BEYBLADE X", categories={Tag.SERIES_TITLE}),
+        ],
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Example 99 07 - Arrival.mkv",
+            series=[SeriesInfo(
+                title="Example 99",
+                episode=[SequenceNumber(number=7, title="Arrival")],
+            )],
+        ),
+        custom_keywords=[
+            ElementEntry(word="Example", categories={Tag.SERIES_TITLE}),
+            ElementEntry(word="Example 99", categories={Tag.SERIES_TITLE}),
+        ],
+    ),
+    Fixture(
+        metadata=Metadata(
+            file_name="Beyblade X 55 - Advance.mkv",
+            series=[SeriesInfo(title="Beyblade X 55 - Advance")],
+        ),
+        custom_keywords=[ElementEntry(word="Another Series", categories={Tag.SERIES_TITLE})],
+    ),
 ]

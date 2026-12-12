@@ -5,6 +5,7 @@ from aniparse.core import constant
 from aniparse.abstraction.parser_base import PossibilityRule, AbstractParser
 from aniparse.core.token_tags import Tag
 from aniparse.core.token import Token
+from aniparse.rule.possibilities.known_title import is_title_decimal
 
 
 def get_number_from_ordinal(content, config: ParserConfig) -> str:
@@ -110,7 +111,7 @@ class NumberPossibilityRule(PossibilityRule):
                             skipped_word = parser.filename[token.index + len(token.content):next_token.index]
                             if len(skipped_word) == 3 and skipped_word[0] == skipped_word[2]:
                                 skipped_word = skipped_word[1]
-                            if constant.DOT in skipped_word:
+                            if constant.DOT in skipped_word and not is_title_decimal(parser, token, next_token):
                                 if (token.content > next_token.content and int(token.content) >= 2
                                         and Tag.VIDEO_TERM not in token.possibilities):
                                     token.add_possibility(Tag.AUDIO_TERM, base_score=1.5)

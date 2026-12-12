@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Type
 
 from aniparse.config import ParserConfig
 from aniparse.wordlist import WordListManager
-from aniparse.abstraction.keyword_base import ElementEntry
+from aniparse.abstraction.keyword_base import ElementEntry, WordListProvider
 from aniparse.core.token import Tokens, Token
 
 if TYPE_CHECKING:
@@ -19,6 +19,7 @@ class AbstractParser(ABC):
     tokens: Tokens
     _filename: str
     word_list_manager: WordListManager
+    title_provider: WordListProvider | None = None
     delimiter_profile: DelimiterProfile
     config: ParserConfig
 

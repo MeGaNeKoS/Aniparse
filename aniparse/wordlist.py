@@ -3,7 +3,8 @@ from difflib import SequenceMatcher
 from typing import Optional, Dict, List, Iterator
 
 from aniparse.abstraction.keyword_base import WordListProvider
-from aniparse.keyword import ElementEntry
+from aniparse.core.constant import DEFAULT_PROVIDER_NAME
+from aniparse.keyword import DEFAULT_KEYWORD, ElementEntry
 
 
 class InMemoryWordListProvider(WordListProvider):
@@ -58,6 +59,15 @@ class WordListManager:
     def __init__(self):
         """Initializes the manager with an empty list of providers."""
         self._providers: Dict[str, WordListProvider] = {}
+
+    @classmethod
+    def with_defaults(cls) -> 'WordListManager':
+        manager = cls()
+        provider = InMemoryWordListProvider()
+        for entry in DEFAULT_KEYWORD:
+            provider.add_word(entry)
+        manager.add_provider(DEFAULT_PROVIDER_NAME, provider)
+        return manager
 
     def add_provider(self, name: str, provider: WordListProvider) -> None:
         """Adds a WordListProvider to the manager.
